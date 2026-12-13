@@ -299,28 +299,42 @@ class Client
     /**
      * Return a certificate
      *
+     * The certificate key is independent of the account key: pass your own PEM encoded
+     * private key (RSA or EC, e.g. an ECDSA P-384 key) to have it certified. When omitted,
+     * a new RSA key of `key_length` bits is generated.
+     *
      * @param Order $order
      * @param int $maxAttempts number of attempts to fetch an async processed certificate
      * @param int $delay number of seconds to sleep between the attempts to fetch an async processed certificate
      * @param int $respectRetryAfterBelowNSeconds respect "Retry-After" response header if it is below n (=30) seconds.
      * After this, the attempt-delay combination will be applied if the certificate status is still in processing state.
+     * @param string|null $privateKey PEM encoded private key to use for the CSR (unencrypted)
      * @return Certificate
      * @throws CertificateParsingException
      * @throws CertificateSigningRequestException
      * @throws FilesystemException
      * @throws GenericYaacException
      * @throws GuzzleException
-     * @throws OpensslKeyParsingException
+     * @throws OpensslKeyParsingException also when the supplied private key is not a valid PEM encoded private key
      * @throws OpensslSignatureGenerationException
      */
     public function getCertificate(
-        Order $order,
-        int   $maxAttempts = 15,
-        int   $delay = 1,
-        int   $respectRetryAfterBelowNSeconds = 30
+        Order   $order,
+        int     $maxAttempts = 15,
+        int     $delay = 1,
+        int     $respectRetryAfterBelowNSeconds = 30,
+        ?string $privateKey = null,
     ): Certificate
     {
-        $privateKey = Helper::getNewKey($this->getOption('key_length', 4096));
+        if ($privateKey === null) {
+            $privateKey = Helper::getNewKey($this->getOption('key_length', 4096));
+        } elseif (
+            // openssl also accepts "file://" paths, which would end up as Certificate::getPrivateKey()
+            !str_starts_with(ltrim($privateKey), '-----BEGIN ')
+            || openssl_pkey_get_private($privateKey) === false
+        ) {
+            throw new OpensslKeyParsingException('The private key must be an unencrypted PEM encoded private key');
+        }
         $csr = Helper::getCsr($order->getDomains(), $privateKey);
         $der = Helper::toDer($csr);
 
