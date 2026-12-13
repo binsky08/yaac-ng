@@ -40,7 +40,9 @@ class Order
     }
 
     /**
-     * Returns the order number
+     * Returns the order number, i.e. the last path segment of the order URL
+     *
+     * Only informational, use getURL() to fetch the order again with Client::getOrder().
      * @return string
      */
     public function getId(): string

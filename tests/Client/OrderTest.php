@@ -4,10 +4,12 @@ namespace binsky\yaac\Tests\Client;
 
 use binsky\yaac\Client;
 use binsky\yaac\Data\Authorization;
+use binsky\yaac\Data\Order;
 use binsky\yaac\Exceptions\AcmeException;
 use binsky\yaac\Tests\Support\ClientTestCase;
 use binsky\yaac\Tests\Support\FakeAcmeServer;
 use binsky\yaac\Tests\Support\Fixtures;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
@@ -86,16 +88,37 @@ final class OrderTest extends ClientTestCase
         );
     }
 
-    public function testGetOrderById(): void
+    #[DataProvider('invalidOrderUrlProvider')]
+    public function testGetOrderRejectsEverythingButAbsoluteUrls(callable $url): void
     {
         $client = $this->createClient();
         $created = $client->createOrder(['example.org']);
+        $requests = count($this->acme->requests);
 
-        $this->expectOutputRegex('/^Warning: Constructing order URL from ID\./');
-        $order = $client->getOrder($created->getId());
+        try {
+            $client->getOrder($url($created));
+            self::fail('Expected an InvalidArgumentException');
+        } catch (InvalidArgumentException $exception) {
+            self::assertStringStartsWith(
+                'getOrder() expects the absolute order URL (see Order::getURL()), got "',
+                $exception->getMessage()
+            );
+        }
 
-        self::assertSame($created->getURL(), $order->getURL());
-        self::assertSame(['example.org'], $order->getDomains());
+        self::assertCount($requests, $this->acme->requests, 'No request must be sent');
+    }
+
+    public static function invalidOrderUrlProvider(): array
+    {
+        return [
+            'order ID' => [static fn(Order $order) => $order->getId()],
+            'empty' => [static fn() => ''],
+            'absolute path' => [static fn(Order $order) => parse_url($order->getURL(), PHP_URL_PATH)],
+            'without scheme' => [static fn(Order $order) => substr($order->getURL(), strlen('https://'))],
+            'other scheme' => [static fn(Order $order) => 'ftp' . substr($order->getURL(), strlen('https'))],
+            'without host' => [static fn() => 'https:///acme/order/1/2'],
+            'malformed' => [static fn() => 'https://:80'],
+        ];
     }
 
     public function testIsReadyOnceAllAuthorizationsAreValid(): void

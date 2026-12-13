@@ -195,4 +195,32 @@ final class ConstructionTest extends ClientTestCase
 
         $client->createOrder(['example.org']);
     }
+
+    public function testGetUrlReturnsUrlsFromTheDirectory(): void
+    {
+        $client = $this->createClient();
+
+        self::assertSame(FakeAcmeServer::NEW_ORDER_URL, $client->getUrl(Client::DIRECTORY_NEW_ORDER));
+        self::assertSame(FakeAcmeServer::NEW_NONCE_URL, $client->getUrl(Client::DIRECTORY_NEW_NONCE));
+        self::assertSame(FakeAcmeServer::NEW_ACCOUNT_URL, $client->getUrl(Client::DIRECTORY_NEW_ACCOUNT));
+    }
+
+    #[DataProvider('unlistedDirectoryProvider')]
+    public function testGetUrlRejectsEntriesWithoutUrl(string $directory): void
+    {
+        $client = $this->createClient();
+
+        $this->expectException(GenericYaacException::class);
+        $this->expectExceptionMessage('Invalid directory: ' . $directory . ' not listed');
+
+        $client->getUrl($directory);
+    }
+
+    public static function unlistedDirectoryProvider(): array
+    {
+        return [
+            'unknown entry' => ['unknownResource'],
+            'meta object' => ['meta'],
+        ];
+    }
 }

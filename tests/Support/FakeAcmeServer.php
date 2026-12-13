@@ -15,7 +15,7 @@ use Psr\Http\Message\ResponseInterface;
  * jwk vs. kid usage, POST-as-GET, key authorizations, CSR identifiers). Client side protocol violations
  * fail the running test immediately; simulated server side errors are answered with ACME problem documents.
  *
- * URLs mimic the Let's Encrypt (Boulder) layout, which Client::getOrder() relies on when given an order ID.
+ * URLs mimic the Let's Encrypt (Boulder) layout.
  */
 final class FakeAcmeServer implements ClientInterface
 {

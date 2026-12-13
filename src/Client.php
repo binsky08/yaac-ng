@@ -19,6 +19,7 @@ use GuzzleHttp\Client as GuzzleClient;
 use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\Uri;
 use GuzzleHttp\Psr7\UriResolver;
+use InvalidArgumentException;
 use League\Flysystem\Filesystem;
 use League\Flysystem\FilesystemException;
 use LogicException;
@@ -160,10 +161,11 @@ class Client
     }
 
     /**
-     * Get an existing order by ID or URL
+     * Get an existing order by its URL
      *
-     * @param string $idOrUrl
+     * @param string $url the order URL, as returned by Order::getURL()
      * @return Order
+     * @throws InvalidArgumentException when $url is not an absolute HTTP(S) URL, e.g. an order ID
      * @throws FilesystemException
      * @throws GenericYaacException
      * @throws AcmeException
@@ -172,15 +174,15 @@ class Client
      * @throws OpensslSignatureGenerationException
      * @throws \Exception when DateTime cannot be constructed in \binsky\yaac\Data\Order::__construct
      */
-    public function getOrder(string $idOrUrl): Order
+    public function getOrder(string $url): Order
     {
-        if (str_starts_with($idOrUrl, 'http')) {
-            $url = $idOrUrl;
-        } else {
-            // trigger_error("Warning: Constructing order URL from ID. This may lead to unexpected behavior if the server uses a different base URL for existing orders.", E_USER_WARNING);
-            echo "Warning: Constructing order URL from ID. This may lead to unexpected behavior if the server uses a different base URL for existing orders.";
-            $url = str_replace('new-order', 'order', $this->getUrl(self::DIRECTORY_NEW_ORDER));
-            $url = $url . '/' . $this->getAccount()->getId() . '/' . $idOrUrl;
+        $scheme = strtolower((string)parse_url($url, PHP_URL_SCHEME));
+        if (!in_array($scheme, ['http', 'https'], true) || empty(parse_url($url, PHP_URL_HOST))) {
+            throw new InvalidArgumentException(sprintf(
+                'getOrder() expects the absolute order URL (see Order::getURL()), got "%s". Order IDs are not'
+                . ' supported, since ACME servers do not define how to derive the order URL from them.',
+                $url
+            ));
         }
 
         return $this->orderFromRequest($url, $this->signPayloadKid(null, $url));
@@ -917,16 +919,16 @@ class Client
     }
 
     /**
-     * Get the LE directory path
+     * Get the URL of a resource listed in the ACME directory
      *
-     * @param string $directory
+     * @param string $directory the directory entry, e.g. one of the DIRECTORY_* constants or "revokeCert"
      *
-     * @return mixed
-     * @throws GenericYaacException
+     * @return string
+     * @throws GenericYaacException when the directory does not list a URL for the entry
      */
-    protected function getUrl(string $directory): string
+    public function getUrl(string $directory): string
     {
-        if (isset($this->directories[$directory])) {
+        if (is_string($this->directories[$directory] ?? null)) {
             return $this->directories[$directory];
         }
 

@@ -57,12 +57,17 @@ Typical usage of the `Client` stays the same, but check the following breaking c
   `getSelfTestDNSClient()` now return `Psr\Http\Client\ClientInterface` instead of `GuzzleHttp\Client`, and the
   `$httpClient` property is typed accordingly. The ACME client has no `base_uri` anymore, all requests use absolute
   URLs. Instead of overriding these methods to customize the HTTP clients, pass the new `http_client`,
-  `self_test_http_client`, `request_factory` and `stream_factory` options.
+  `self_test_http_client`, `request_factory` and `stream_factory` options. `getUrl()` is public now, so a subclass
+  that overrides it must declare it `public` as well.
 - **The HTTP self-test is stricter:** the challenge file must be served with status `200`, and up to 10 redirects
   are followed by the library itself (previously Guzzle's default of 5).
 - **`source_ip` now takes effect.** v2 passed it as Guzzle 3 `curl.options`, which Guzzle 6 and newer silently
   ignore. The default Guzzle client now really binds to the given address, so make sure it is a local address of
   the host. It has no effect when you supply your own `http_client`.
+- **`getOrder()` only accepts the order URL.** v2 also accepted an order ID, printed a warning and guessed the URL
+  from the Let's Encrypt URL layout, which fails with other CAs. Passing anything but an absolute HTTP(S) URL now
+  throws an `InvalidArgumentException`. Store `$order->getURL()` instead of `$order->getId()` to fetch the order
+  again. The parameter was renamed from `$idOrUrl` to `$url`, which matters if you use named arguments.
 
 
 ## Getting started
@@ -149,7 +154,8 @@ try {
 ```
 
 Network errors are thrown by the HTTP client as `Psr\Http\Client\ClientExceptionInterface`. Apart from a
-`LogicException` for an invalid configuration, the exceptions of this library (including `AcmeException`) extend
+`LogicException` for an invalid configuration and an `InvalidArgumentException` for an invalid argument (e.g. an
+order ID passed to `getOrder()`), the exceptions of this library (including `AcmeException`) extend
 `binsky\yaac\Exceptions\YaacException`.
 
 
@@ -163,6 +169,14 @@ $order = $client->createOrder(['example.org', 'www.example.org']);
 
 In the example above the primary domain is followed by a secondary domain(s). Make sure that for each domain you are 
 able to prove ownership. As a result the certificate will be valid for all provided domains.
+
+To continue with an order later (e.g. in another process), store its URL and fetch it again:
+
+```php
+$url = $order->getURL();
+// ...
+$order = $client->getOrder($url);
+```
 
 
 ### Prove ownership
