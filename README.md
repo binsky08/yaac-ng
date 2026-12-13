@@ -1,5 +1,9 @@
 # yaac-ng - Yet another ACME client (Next-Gen)
 
+<!-- keep the PHP versions in sync with the test matrix in .github/workflows/tests.yml -->
+[![Tests](https://github.com/binsky08/yaac-ng/actions/workflows/tests.yml/badge.svg?branch=master)](https://github.com/binsky08/yaac-ng/actions/workflows/tests.yml?query=branch%3Amaster)
+[![PHP 8.0 | 8.1 | 8.2 | 8.3 | 8.4 | 8.5](https://img.shields.io/badge/PHP-8.0%20%7C%208.1%20%7C%208.2%20%7C%208.3%20%7C%208.4%20%7C%208.5-777BB4?logo=php&logoColor=white)](https://github.com/binsky08/yaac-ng/actions/workflows/tests.yml?query=branch%3Amaster)
+
 Written in PHP, this client aims to be a simplified and decoupled Let’s Encrypt client, based on [ACME V2](https://tools.ietf.org/html/rfc8555).
 This fork of [afosto/yaac](https://github.com/afosto/yaac) combines some fixes and improvements,
 as the original project seems nearly unmaintained.
