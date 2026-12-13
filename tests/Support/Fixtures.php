@@ -3,6 +3,7 @@
 namespace binsky\yaac\Tests\Support;
 
 use League\Flysystem\Filesystem;
+use League\Flysystem\InMemory\InMemoryFilesystemAdapter;
 use RuntimeException;
 
 /**
@@ -38,18 +39,11 @@ final class Fixtures
     }
 
     /**
-     * An in-memory Flysystem filesystem, compatible with Flysystem 1.x and 3.x
+     * An in-memory Flysystem filesystem
      */
     public static function memoryFilesystem(): Filesystem
     {
-        if (class_exists(\League\Flysystem\InMemory\InMemoryFilesystemAdapter::class)) {
-            return new Filesystem(new \League\Flysystem\InMemory\InMemoryFilesystemAdapter());
-        }
-        if (class_exists(\League\Flysystem\Memory\MemoryAdapter::class)) {
-            return new Filesystem(new \League\Flysystem\Memory\MemoryAdapter());
-        }
-
-        throw new RuntimeException('league/flysystem-memory is required to run the tests');
+        return new Filesystem(new InMemoryFilesystemAdapter());
     }
 
     /**

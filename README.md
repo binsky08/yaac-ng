@@ -25,7 +25,7 @@ useful in case you need to dynamically fetch and install certificates.
 
 - PHP 8.2+
 - openssl
-- [Flysystem](http://flysystem.thephpleague.com/) (any adapter would do) - to store the Lets Encrypt account information
+- [Flysystem](http://flysystem.thephpleague.com/) 3 (any adapter would do) - to store the Lets Encrypt account information
 - a [PSR-18](https://www.php-fig.org/psr/psr-18/) HTTP client - [Guzzle](https://docs.guzzlephp.org/) 7 or 8 is used and shipped by default
 
 
