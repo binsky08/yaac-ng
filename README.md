@@ -29,6 +29,42 @@ useful in case you need to dynamically fetch and install certificates.
 - a [PSR-18](https://www.php-fig.org/psr/psr-18/) HTTP client - [Guzzle](https://docs.guzzlephp.org/) 7 or 8 is used and shipped by default
 
 
+## Upgrading from v2 to v3
+
+v3 sends all HTTP requests through PSR-18 instead of calling Guzzle directly (see [Use your own HTTP client](#use-your-own-http-client)).
+Typical usage of the `Client` stays the same, but check the following breaking changes:
+
+- **PHP 8.2 or newer is required** (supported: PHP 8.2 to 8.6). PHP 8.0 and 8.1 are no longer supported.
+- **Guzzle 6 is no longer supported**, because it does not implement PSR-18. Guzzle `^7.4.5` and `^8.0` are
+  supported, together with `guzzlehttp/psr7` `^2.4.5` or `^3.0`. If your project pins Guzzle 6, upgrade it first.
+- **Flysystem 1 is no longer supported**, only `league/flysystem` `^3.0`. If you still use Flysystem 1, follow its
+  [upgrade guide](https://flysystem.thephpleague.com/docs/upgrade-from-1.x/) and pass a Flysystem 3 `Filesystem` with
+  an equivalent adapter (e.g. `League\Flysystem\Local\LocalFilesystemAdapter` instead of `League\Flysystem\Adapter\Local`).
+  The account keys are stored at the same paths, so existing accounts keep working.
+- **ACME errors throw `AcmeException` instead of Guzzle exceptions.** When the ACME server answers with an error
+  status (including the directory and nonce requests), a `binsky\yaac\Exceptions\AcmeException` is thrown instead of
+  `GuzzleHttp\Exception\ClientException` / `ServerException`. Replace `catch (ClientException $e)` or
+  `catch (GuzzleException $e)` around ACME calls with `catch (AcmeException $e)`; `getResponse()` is still available,
+  and the problem document is exposed through `getType()`, `getDetail()` and `getProblem()`
+  (see [Error handling](#error-handling)).
+- **Network errors are `Psr\Http\Client\ClientExceptionInterface`.** Guzzle's `ConnectException` and
+  `RequestException` implement it, so `catch (GuzzleException $e)` still catches network errors of the default
+  client, but catching the PSR-18 interface also works with other HTTP clients. The `@throws` annotations now
+  name `AcmeException` and `ClientExceptionInterface` instead of `GuzzleException`.
+- **An invalid ACME directory throws `GenericYaacException`** (`Invalid ACME directory received from ...`) instead of
+  Guzzle's `InvalidArgumentException` from `Utils::jsonDecode()`.
+- **Subclasses of `Client`:** the protected methods `getHttpClient()`, `getSelfTestClient()` and
+  `getSelfTestDNSClient()` now return `Psr\Http\Client\ClientInterface` instead of `GuzzleHttp\Client`, and the
+  `$httpClient` property is typed accordingly. The ACME client has no `base_uri` anymore, all requests use absolute
+  URLs. Instead of overriding these methods to customize the HTTP clients, pass the new `http_client`,
+  `self_test_http_client`, `request_factory` and `stream_factory` options.
+- **The HTTP self-test is stricter:** the challenge file must be served with status `200`, and up to 10 redirects
+  are followed by the library itself (previously Guzzle's default of 5).
+- **`source_ip` now takes effect.** v2 passed it as Guzzle 3 `curl.options`, which Guzzle 6 and newer silently
+  ignore. The default Guzzle client now really binds to the given address, so make sure it is a local address of
+  the host. It has no effect when you supply your own `http_client`.
+
+
 ## Getting started
 
 Getting started is easy. First install the client, then you need to construct a flysystem filesystem, instantiate the 
