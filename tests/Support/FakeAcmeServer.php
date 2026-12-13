@@ -57,6 +57,10 @@ final class FakeAcmeServer implements ClientInterface
     public bool $omitIntermediateFromChain = false;
     /** after an asynchronous finalization, the order turns "invalid" instead of "valid" (CA failed to issue) */
     public bool $failIssuance = false;
+    /** send a Replay-Nonce with every response, if false only the newNonce resource does */
+    public bool $replayNonceInResponses = true;
+    /** the newNonce resource sends a Replay-Nonce */
+    public bool $replayNonceFromNewNonce = true;
     /** @var string[] identifiers rejected by newOrder */
     public array $rejectedIdentifiers = [];
 
@@ -163,10 +167,12 @@ final class FakeAcmeServer implements ClientInterface
         if ($url === self::NEW_NONCE_URL) {
             Assert::assertContains($method, ['HEAD', 'GET'], 'newNonce must be requested with HEAD or GET');
 
-            return new Response($method === 'HEAD' ? 200 : 204, [
-                'Replay-Nonce' => $this->newNonce(),
-                'Cache-Control' => 'no-store',
-            ]);
+            $headers = ['Cache-Control' => 'no-store'];
+            if ($this->replayNonceFromNewNonce) {
+                $headers['Replay-Nonce'] = $this->newNonce();
+            }
+
+            return new Response($method === 'HEAD' ? 200 : 204, $headers);
         }
 
         Assert::assertSame('POST', $method, "Unexpected $method request to $url, ACME resources require POST");
@@ -568,10 +574,12 @@ final class FakeAcmeServer implements ClientInterface
 
     private function acmeResponse(int $status, string $body, array $headers): ResponseInterface
     {
-        return new Response($status, $headers + [
-                'Replay-Nonce' => $this->newNonce(),
-                'Link' => '<' . $this->directoryUrl . '>;rel="index"',
-            ], $body);
+        $headers += ['Link' => '<' . $this->directoryUrl . '>;rel="index"'];
+        if ($this->replayNonceInResponses) {
+            $headers += ['Replay-Nonce' => $this->newNonce()];
+        }
+
+        return new Response($status, $headers, $body);
     }
 
     private function problem(int $status, string $type, string $detail): ResponseInterface

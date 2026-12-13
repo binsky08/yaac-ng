@@ -178,6 +178,18 @@ final class PebbleTest extends TestCase
         self::assertLessThan(2.5, $wait);
     }
 
+    public function testUsesTheNoncesOfPebblesResponses(): void
+    {
+        $http = new RecordingHttpClient(new HttpClient(['verify' => false]));
+        $client = $this->createClient(['http_client' => $http]);
+        $order = $this->createValidatedOrder($client);
+        $client->getCertificate($order, delay: 1, respectRetryAfterBelowNSeconds: 1);
+
+        $signedRequests = array_filter($http->exchanges, static fn(array $exchange) => $exchange['request']->getMethod() === 'POST');
+        self::assertGreaterThan(5, count($signedRequests));
+        self::assertCount(1, $http->exchangesWith('HEAD', $client->getUrl(Client::DIRECTORY_NEW_NONCE)));
+    }
+
     public function testRejectedIdentifiersRaiseAcmeErrors(): void
     {
         $client = $this->createClient();

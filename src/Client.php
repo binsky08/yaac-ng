@@ -101,7 +101,10 @@ class Client
         'stream_factory' => StreamFactoryInterface::class,
     ];
 
-    protected string $nonce;
+    /**
+     * Nonce of the last ACME response, empty if it was used already or the response did not contain one
+     */
+    protected string $nonce = '';
     protected Account $account;
     protected array $privateKeyDetails;
     protected OpenSSLAsymmetricKey $accountKey;
@@ -1017,25 +1020,49 @@ class Client
     }
 
     /**
+     * Returns a nonce for the next signed request
+     *
+     * Uses the nonce of the last ACME response (RFC 8555, section 7.2) and only requests a new one from the newNonce
+     * resource if there is none. Every nonce is used only once.
+     * Leaves $this->nonce always empty (as it consumes from it).
+     *
+     * @throws GenericYaacException when the newNonce resource does not return a nonce
+     * @throws AcmeException
+     * @throws ClientExceptionInterface
+     */
+    protected function getNonce(): string
+    {
+        if (empty($this->nonce)) {
+            // sendAcmeRequest() remembers the Replay-Nonce header
+            $this->sendAcmeRequest(
+                $this->getRequestFactory()->createRequest('HEAD', $this->getUrl(self::DIRECTORY_NEW_NONCE))
+            );
+            if (empty($this->nonce)) {
+                throw new GenericYaacException(
+                    'No Replay-Nonce received from ' . $this->getUrl(self::DIRECTORY_NEW_NONCE)
+                );
+            }
+        }
+
+        $nonce = $this->nonce;
+        $this->nonce = '';
+
+        return $nonce;
+    }
+
+    /**
      * Get JWK envelope
      *
      * @param $url
      * @return array
-     * @throws FilesystemException|AcmeException|ClientExceptionInterface|OpensslKeyParsingException
+     * @throws FilesystemException|AcmeException|ClientExceptionInterface|OpensslKeyParsingException|GenericYaacException
      */
     protected function getJWK($url): array
     {
-        // requires nonce to be available
-        if (empty($this->nonce)) {
-            $response = $this->sendAcmeRequest(
-                $this->getRequestFactory()->createRequest('HEAD', $this->getUrl(self::DIRECTORY_NEW_NONCE))
-            );
-            $this->nonce = $response->getHeaderLine('Replay-Nonce');
-        }
         return [
             'alg' => 'RS256',
             'jwk' => $this->getJWKHeader(),
-            'nonce' => $this->nonce,
+            'nonce' => $this->getNonce(),
             'url' => $url
         ];
     }
@@ -1047,18 +1074,14 @@ class Client
      * @return array
      * @throws AcmeException
      * @throws ClientExceptionInterface
+     * @throws GenericYaacException
      */
     protected function getKID($url): array
     {
-        $response = $this->sendAcmeRequest(
-            $this->getRequestFactory()->createRequest('HEAD', $this->getUrl(self::DIRECTORY_NEW_NONCE))
-        );
-        $nonce = $response->getHeaderLine('Replay-Nonce');
-
         return [
             "alg" => "RS256",
             "kid" => $this->account->getAccountURL(),
-            "nonce" => $nonce,
+            "nonce" => $this->getNonce(),
             "url" => $url
         ];
     }
