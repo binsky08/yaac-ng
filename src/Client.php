@@ -273,11 +273,11 @@ class Client
      */
     public function validate(Challenge $challenge, int $maxAttempts = 15): bool
     {
+        // RFC 8555, section 7.5.1: an empty JSON object signals that the challenge is ready to be validated.
+        // The "keyAuthorization" field of pre-RFC drafts is ignored by Boulder and rejected by Pebble.
         $this->request(
             $challenge->getUrl(),
-            $this->signPayloadKid([
-                'keyAuthorization' => $challenge->getToken() . '.' . $this->getDigest()
-            ], $challenge->getUrl())
+            $this->signPayloadKid(new \stdClass(), $challenge->getUrl())
         );
 
         $data = [];
@@ -900,7 +900,8 @@ class Client
      */
     protected function signPayloadKid($payload, $url): array
     {
-        $payload = is_array($payload) ? str_replace('\\/', '/', json_encode($payload)) : '';
+        // null results in an empty payload (POST-as-GET)
+        $payload = is_array($payload) || is_object($payload) ? str_replace('\\/', '/', json_encode($payload)) : '';
         $payload = Helper::toSafeString($payload);
         $protected = Helper::toSafeString(json_encode($this->getKID($url)));
 
