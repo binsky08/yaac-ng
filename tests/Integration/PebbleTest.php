@@ -4,11 +4,11 @@ namespace binsky\yaac\Tests\Integration;
 
 use binsky\yaac\Client;
 use binsky\yaac\Data\Certificate;
+use binsky\yaac\Exceptions\AcmeException;
 use binsky\yaac\Tests\Support\Fixtures;
 use binsky\yaac\Tests\Support\Pebble\ChallTestSrv;
 use binsky\yaac\Tests\Support\Pebble\PebbleClient;
 use GuzzleHttp\Client as HttpClient;
-use GuzzleHttp\Exception\ClientException;
 use GuzzleHttp\Exception\GuzzleException;
 use League\Flysystem\Filesystem;
 use PHPUnit\Framework\TestCase;
@@ -126,8 +126,8 @@ final class PebbleTest extends TestCase
         try {
             // listed in the domainBlocklist of Pebble's default configuration
             $client->createOrder(['blocked-domain.example']);
-            self::fail('Expected a ClientException');
-        } catch (ClientException $exception) {
+            self::fail('Expected an AcmeException');
+        } catch (AcmeException $exception) {
             self::assertSame(400, $exception->getResponse()->getStatusCode());
             self::assertStringContainsString(
                 'urn:ietf:params:acme:error:rejectedIdentifier',

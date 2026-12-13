@@ -4,6 +4,7 @@ namespace binsky\yaac\Tests\Client;
 
 use binsky\yaac\Data\Certificate;
 use binsky\yaac\Data\Order;
+use binsky\yaac\Exceptions\AcmeException;
 use binsky\yaac\Exceptions\GenericYaacException;
 use binsky\yaac\Exceptions\OpensslKeyParsingException;
 use binsky\yaac\Tests\Support\ClientTestCase;
@@ -11,7 +12,6 @@ use binsky\yaac\Tests\Support\Der;
 use binsky\yaac\Tests\Support\Fixtures;
 use binsky\yaac\Tests\Support\TestCa;
 use binsky\yaac\Tests\Support\TestClient;
-use GuzzleHttp\Exception\ClientException;
 
 /**
  * Order finalization and certificate retrieval
@@ -119,8 +119,8 @@ final class CertificateTest extends ClientTestCase
 
         try {
             $client->getCertificate($order);
-            self::fail('Expected a ClientException');
-        } catch (ClientException $exception) {
+            self::fail('Expected an AcmeException');
+        } catch (AcmeException $exception) {
             self::assertSame(403, $exception->getResponse()->getStatusCode());
             self::assertStringContainsString('orderNotReady', (string)$exception->getResponse()->getBody());
         }

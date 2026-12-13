@@ -1,0 +1,221 @@
+<?php
+
+namespace binsky\yaac\Tests\Client;
+
+use binsky\yaac\Client;
+use binsky\yaac\Exceptions\AcmeException;
+use binsky\yaac\Exceptions\GenericYaacException;
+use binsky\yaac\Tests\Support\ClientTestCase;
+use binsky\yaac\Tests\Support\FakeAcmeServer;
+use binsky\yaac\Tests\Support\TestClient;
+use GuzzleHttp\Client as GuzzleClient;
+use GuzzleHttp\Psr7\HttpFactory;
+use GuzzleHttp\Psr7\Response;
+use Psr\Http\Client\ClientExceptionInterface;
+use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\RequestFactoryInterface;
+use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\StreamFactoryInterface;
+use Psr\Http\Message\StreamInterface;
+
+/**
+ * The HTTP layer: PSR-18 clients and PSR-17 factories, the default Guzzle clients and ACME error handling
+ */
+final class HttpClientTest extends ClientTestCase
+{
+    public function testAcmeTrafficGoesThroughTheSuppliedPsr18Client(): void
+    {
+        $client = $this->createClient();
+        $client->createOrder(['example.org']);
+
+        // directory, newNonce, newAccount (twice), newNonce + newOrder
+        self::assertGreaterThanOrEqual(5, count($this->acme->requests));
+        self::assertSame(FakeAcmeServer::DIRECTORY_URL, (string)$this->acme->requests[0]->getUri());
+    }
+
+    public function testUsesTheSuppliedFactories(): void
+    {
+        $requestFactory = new class implements RequestFactoryInterface {
+            public array $created = [];
+
+            public function createRequest(string $method, $uri): RequestInterface
+            {
+                $this->created[] = $method . ' ' . $uri;
+
+                return (new HttpFactory())->createRequest($method, $uri)->withHeader('X-Factory', 'custom');
+            }
+        };
+        $streamFactory = new class implements StreamFactoryInterface {
+            public int $created = 0;
+
+            public function createStream(string $content = ''): StreamInterface
+            {
+                $this->created++;
+
+                return (new HttpFactory())->createStream($content);
+            }
+
+            public function createStreamFromFile(string $filename, string $mode = 'r'): StreamInterface
+            {
+                return (new HttpFactory())->createStreamFromFile($filename, $mode);
+            }
+
+            public function createStreamFromResource($resource): StreamInterface
+            {
+                return (new HttpFactory())->createStreamFromResource($resource);
+            }
+        };
+
+        $this->createClient(['request_factory' => $requestFactory, 'stream_factory' => $streamFactory]);
+
+        self::assertSame('GET ' . FakeAcmeServer::DIRECTORY_URL, $requestFactory->created[0]);
+        self::assertCount(count($this->acme->requests), $requestFactory->created);
+        foreach ($this->acme->requests as $request) {
+            self::assertSame('custom', $request->getHeaderLine('X-Factory'));
+        }
+        self::assertSame(count($this->acme->signedRequests), $streamFactory->created, 'Every JWS body is created by the stream factory');
+    }
+
+    /**
+     * @dataProvider invalidHttpOptionProvider
+     */
+    public function testRejectsInvalidHttpOptions(string $option, string $interface): void
+    {
+        try {
+            $this->createClient([$option => new \stdClass()]);
+            self::fail('Expected a LogicException');
+        } catch (\LogicException $exception) {
+            self::assertSame("The $option option must implement $interface", $exception->getMessage());
+        }
+
+        self::assertSame([], $this->acme->requests);
+    }
+
+    public static function invalidHttpOptionProvider(): array
+    {
+        return [
+            'http_client' => ['http_client', ClientInterface::class],
+            'self_test_http_client' => ['self_test_http_client', ClientInterface::class],
+            'request_factory' => ['request_factory', RequestFactoryInterface::class],
+            'stream_factory' => ['stream_factory', StreamFactoryInterface::class],
+        ];
+    }
+
+    public function testDefaultHttpClientIsGuzzle(): void
+    {
+        $default = $this->createClient()->defaultHttpClient();
+
+        self::assertInstanceOf(GuzzleClient::class, $default);
+        self::assertArrayNotHasKey('curl', $default->getConfig());
+        self::assertArrayNotHasKey('stream_context', $default->getConfig());
+    }
+
+    /**
+     * @dataProvider sourceIpProvider
+     */
+    public function testDefaultHttpClientBindsToTheSourceIp(string $sourceIp, string $bindTo): void
+    {
+        $default = $this->createClient(['source_ip' => $sourceIp])->defaultHttpClient();
+
+        self::assertInstanceOf(GuzzleClient::class, $default);
+        if (defined('CURLOPT_INTERFACE')) {
+            self::assertSame([CURLOPT_INTERFACE => $sourceIp], $default->getConfig('curl'));
+        }
+        self::assertSame(['socket' => ['bindto' => $bindTo]], $default->getConfig('stream_context'));
+    }
+
+    public static function sourceIpProvider(): array
+    {
+        return [
+            'IPv4' => ['192.0.2.10', '192.0.2.10:0'],
+            'IPv6' => ['2001:db8::10', '[2001:db8::10]:0'],
+        ];
+    }
+
+    public function testFailingDirectoryRequestRaisesAcmeException(): void
+    {
+        $server = $this->staticServer(new Response(503, ['Content-Type' => 'text/html'], '<h1>Maintenance</h1>'));
+
+        try {
+            $this->createClient(['http_client' => $server]);
+            self::fail('Expected an AcmeException');
+        } catch (AcmeException $exception) {
+            self::assertSame(503, $exception->getStatusCode());
+            self::assertNull($exception->getType());
+            self::assertNull($exception->getProblem());
+            self::assertSame(
+                'ACME request GET ' . FakeAcmeServer::DIRECTORY_URL . ' failed with HTTP status 503',
+                $exception->getMessage()
+            );
+        }
+    }
+
+    public function testInvalidDirectoryRaisesException(): void
+    {
+        $this->expectException(GenericYaacException::class);
+        $this->expectExceptionMessage('Invalid ACME directory received from ' . FakeAcmeServer::DIRECTORY_URL);
+
+        $this->createClient(['http_client' => $this->staticServer(new Response(200, [], 'not json'))]);
+    }
+
+    public function testTransportErrorsOfTheAcmeClientArePropagated(): void
+    {
+        $this->expectException(ClientExceptionInterface::class);
+        $this->expectExceptionMessage('Connection refused');
+
+        $this->createClient(['http_client' => $this->failingClient()]);
+    }
+
+    public function testHttpSelfTestTreatsTransportErrorsAsFailedAttempts(): void
+    {
+        $failing = $this->failingClient();
+        $client = $this->createClient(['self_test_http_client' => $failing]);
+        $authorization = $client->authorize($client->createOrder(['example.org']))[0];
+
+        self::assertFalse($client->selfTest($authorization, Client::VALIDATION_HTTP, 2));
+        self::assertSame(2, $failing->calls);
+    }
+
+    public function testDnsSelfTestPropagatesTransportErrors(): void
+    {
+        $client = $this->createClient(['self_test_http_client' => $this->failingClient()]);
+        $authorization = $client->authorize($client->createOrder(['example.org']))[0];
+
+        $this->expectException(ClientExceptionInterface::class);
+
+        $client->selfTest($authorization, Client::VALIDATION_DNS, 1);
+    }
+
+    /**
+     * A PSR-18 client answering the directory request with the given response
+     */
+    private function staticServer(ResponseInterface $response): ClientInterface
+    {
+        return new class($response) implements ClientInterface {
+            public function __construct(private ResponseInterface $response)
+            {
+            }
+
+            public function sendRequest(RequestInterface $request): ResponseInterface
+            {
+                return $this->response;
+            }
+        };
+    }
+
+    private function failingClient(): ClientInterface
+    {
+        return new class implements ClientInterface {
+            public int $calls = 0;
+
+            public function sendRequest(RequestInterface $request): ResponseInterface
+            {
+                $this->calls++;
+
+                throw new class('Connection refused') extends \RuntimeException implements ClientExceptionInterface {
+                };
+            }
+        };
+    }
+}

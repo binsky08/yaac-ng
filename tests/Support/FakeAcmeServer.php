@@ -2,15 +2,14 @@
 
 namespace binsky\yaac\Tests\Support;
 
-use GuzzleHttp\Promise\FulfilledPromise;
-use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\Assert;
+use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 
 /**
- * In-process ACME (RFC 8555) server used as Guzzle handler.
+ * In-process ACME (RFC 8555) server, used as PSR-18 client of the library.
  *
  * It strictly validates what the client sends (JWS signature, single-use nonces, "url" header binding,
  * jwk vs. kid usage, POST-as-GET, key authorizations, CSR identifiers). Client side protocol violations
@@ -18,7 +17,7 @@ use Psr\Http\Message\ResponseInterface;
  *
  * URLs mimic the Let's Encrypt (Boulder) layout, which Client::getOrder() relies on when given an order ID.
  */
-final class FakeAcmeServer
+final class FakeAcmeServer implements ClientInterface
 {
     public const BASE = 'https://acme.test';
     public const DIRECTORY_URL = self::BASE . '/directory';
@@ -76,11 +75,11 @@ final class FakeAcmeServer
     private array $certificates = [];
     private int $sequence = 1000;
 
-    public function __invoke(RequestInterface $request, array $options): PromiseInterface
+    public function sendRequest(RequestInterface $request): ResponseInterface
     {
         $this->requests[] = $request;
 
-        return new FulfilledPromise($this->handle($request));
+        return $this->handle($request);
     }
 
     // --- assertions helpers for tests -------------------------------------------------------------------------

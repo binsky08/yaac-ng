@@ -2,32 +2,33 @@
 
 namespace binsky\yaac\Tests\Support;
 
-use GuzzleHttp\Promise\FulfilledPromise;
-use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\Response;
+use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 
 /**
- * Guzzle handler simulating the "outside world" used by the self tests:
+ * PSR-18 client simulating the "outside world" used by the self tests:
  * the web servers of the domains (HTTP-01) and Cloudflare's DNS-over-HTTPS JSON API (DNS-01).
  */
-final class FakeWeb
+final class FakeWeb implements ClientInterface
 {
     /** @var array<string, string> absolute URL => body */
     public array $files = [];
     /** @var array<string, string> absolute URL => redirect target */
     public array $redirects = [];
+    /** @var array<string, int> absolute URL => status code to serve a file with, default 200 */
+    public array $statusCodes = [];
     /** @var array<string, string[]> DNS name => TXT values */
     public array $txtRecords = [];
     /** @var RequestInterface[] */
     public array $requests = [];
 
-    public function __invoke(RequestInterface $request, array $options): PromiseInterface
+    public function sendRequest(RequestInterface $request): ResponseInterface
     {
         $this->requests[] = $request;
 
-        return new FulfilledPromise($this->handle($request));
+        return $this->handle($request);
     }
 
     private function handle(RequestInterface $request): ResponseInterface
@@ -43,7 +44,7 @@ final class FakeWeb
             return new Response(301, ['Location' => $this->redirects[$url]]);
         }
         if (isset($this->files[$url])) {
-            return new Response(200, ['Content-Type' => 'text/plain'], $this->files[$url]);
+            return new Response($this->statusCodes[$url] ?? 200, ['Content-Type' => 'text/plain'], $this->files[$url]);
         }
 
         return new Response(404, [], 'Not Found');

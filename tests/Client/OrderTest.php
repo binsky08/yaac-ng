@@ -4,10 +4,10 @@ namespace binsky\yaac\Tests\Client;
 
 use binsky\yaac\Client;
 use binsky\yaac\Data\Authorization;
+use binsky\yaac\Exceptions\AcmeException;
 use binsky\yaac\Tests\Support\ClientTestCase;
 use binsky\yaac\Tests\Support\FakeAcmeServer;
 use binsky\yaac\Tests\Support\Fixtures;
-use GuzzleHttp\Exception\ClientException;
 
 /**
  * Orders, authorizations and challenge validation
@@ -46,12 +46,23 @@ final class OrderTest extends ClientTestCase
 
         try {
             $client->createOrder(['example.org', 'forbidden.example']);
-            self::fail('Expected a ClientException');
-        } catch (ClientException $exception) {
+            self::fail('Expected an AcmeException');
+        } catch (AcmeException $exception) {
             self::assertSame(400, $exception->getResponse()->getStatusCode());
             self::assertStringContainsString(
                 'urn:ietf:params:acme:error:rejectedIdentifier',
                 (string)$exception->getResponse()->getBody()
+            );
+            self::assertSame(400, $exception->getStatusCode());
+            self::assertSame(400, $exception->getCode());
+            self::assertSame('urn:ietf:params:acme:error:rejectedIdentifier', $exception->getType());
+            self::assertSame('Policy forbids issuing for forbidden.example', $exception->getDetail());
+            self::assertSame(400, $exception->getProblem()['status']);
+            self::assertSame(FakeAcmeServer::NEW_ORDER_URL, (string)$exception->getRequest()->getUri());
+            self::assertSame(
+                'ACME request POST ' . FakeAcmeServer::NEW_ORDER_URL . ' failed with HTTP status 400: '
+                . 'urn:ietf:params:acme:error:rejectedIdentifier (Policy forbids issuing for forbidden.example)',
+                $exception->getMessage()
             );
         }
     }

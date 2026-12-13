@@ -3,51 +3,27 @@
 namespace binsky\yaac\Tests\Support;
 
 use binsky\yaac\Client;
-use GuzzleHttp\Client as HttpClient;
-use GuzzleHttp\HandlerStack;
+use Psr\Http\Client\ClientInterface;
 
 /**
- * The real Client, with all outgoing HTTP traffic routed to in-process fakes.
- *
- * Each HTTP client is first built by the parent implementation, so its configuration
- * (base URI, timeouts, headers, ...) stays under test; only the transport handler is swapped.
+ * The real Client, with all outgoing HTTP traffic routed to in-process fakes,
+ * which are supplied as PSR-18 clients through the regular configuration options.
  */
 final class TestClient extends Client
 {
-    public function __construct(array $config, private FakeAcmeServer $acme, private FakeWeb $web)
+    public function __construct(array $config, FakeAcmeServer $acme, FakeWeb $web)
     {
-        parent::__construct($config);
+        parent::__construct($config + [
+                'http_client' => $acme,
+                'self_test_http_client' => $web,
+            ]);
     }
 
     /**
-     * Configuration of the ACME HTTP client as built by the library
+     * The Guzzle client the library would use for the ACME API without the http_client option
      */
-    public function acmeHttpConfig(): array
+    public function defaultHttpClient(): ClientInterface
     {
-        return $this->getHttpClient()->getConfig();
-    }
-
-    protected function getHttpClient(): HttpClient
-    {
-        if (empty($this->httpClient)) {
-            $this->httpClient = $this->withHandler(parent::getHttpClient(), $this->acme);
-        }
-
-        return $this->httpClient;
-    }
-
-    protected function getSelfTestClient(): HttpClient
-    {
-        return $this->withHandler(parent::getSelfTestClient(), $this->web);
-    }
-
-    protected function getSelfTestDNSClient(): HttpClient
-    {
-        return $this->withHandler(parent::getSelfTestDNSClient(), $this->web);
-    }
-
-    private function withHandler(HttpClient $client, callable $handler): HttpClient
-    {
-        return new HttpClient(['handler' => HandlerStack::create($handler)] + $client->getConfig());
+        return $this->createDefaultHttpClient();
     }
 }

@@ -43,6 +43,47 @@ final class SelfTestTest extends ClientTestCase
         self::assertTrue($client->selfTest($authorization, Client::VALIDATION_HTTP, 1));
     }
 
+    public function testHttpSelfTestFollowsRelativeRedirects(): void
+    {
+        [$client, $authorization] = $this->authorization();
+        $url = $this->challengeFileUrl($authorization);
+        $this->web->redirects[$url] = '/challenges/' . $authorization->getFile()->getFilename();
+        $this->web->files['http://' . self::DOMAIN . '/challenges/' . $authorization->getFile()->getFilename()] =
+            $authorization->getFile()->getContents();
+
+        self::assertTrue($client->selfTest($authorization, Client::VALIDATION_HTTP, 1));
+        self::assertCount(2, $this->web->requests);
+    }
+
+    public function testHttpSelfTestStopsFollowingRedirectLoops(): void
+    {
+        [$client, $authorization] = $this->authorization();
+        $url = $this->challengeFileUrl($authorization);
+        $this->web->redirects[$url] = $url;
+
+        self::assertFalse($client->selfTest($authorization, Client::VALIDATION_HTTP, 1));
+        self::assertCount(Client::SELF_TEST_MAX_REDIRECTS + 1, $this->web->requests);
+    }
+
+    public function testHttpSelfTestFailsOnMalformedRedirect(): void
+    {
+        [$client, $authorization] = $this->authorization();
+        $this->web->redirects[$this->challengeFileUrl($authorization)] = 'http://:80';
+
+        self::assertFalse($client->selfTest($authorization, Client::VALIDATION_HTTP, 1));
+        self::assertCount(1, $this->web->requests);
+    }
+
+    public function testHttpSelfTestRequiresStatus200(): void
+    {
+        [$client, $authorization] = $this->authorization();
+        $url = $this->challengeFileUrl($authorization);
+        $this->web->files[$url] = $authorization->getFile()->getContents();
+        $this->web->statusCodes[$url] = 500;
+
+        self::assertFalse($client->selfTest($authorization, Client::VALIDATION_HTTP, 1));
+    }
+
     public function testHttpSelfTestFailsOnWrongContents(): void
     {
         [$client, $authorization] = $this->authorization();
