@@ -29,11 +29,31 @@
       "binsky\\yaac\\": "./src"
     }
   },
+  "autoload-dev": {
+    "psr-4": {
+      "binsky\\yaac\\Tests\\": "./tests"
+    }
+  },
   "require": {
     "guzzlehttp/guzzle": "^6.3|^7.0",
     "league/flysystem": "^1.0|^3.0",
     "ext-openssl": "*",
     "ext-json": "*",
     "php": "^8.0"
+  },
+  "require-dev": {
+    "phpunit/phpunit": "^9.6",
+    "league/flysystem-memory": "^1.0|^3.0"
+  },
+  "scripts": {
+    "test": "phpunit",
+    "test:integration": [
+      "@putenv PEBBLE_DIRECTORY_URL=https://localhost:14000/dir",
+      "phpunit --testsuite Integration"
+    ]
+  },
+  "scripts-descriptions": {
+    "test": "Run all tests (the Pebble integration tests are skipped unless PEBBLE_DIRECTORY_URL is set)",
+    "test:integration": "Run the integration tests against Pebble, start it first with tests/pebble.sh start"
   }
 }

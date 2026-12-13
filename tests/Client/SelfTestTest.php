@@ -1,0 +1,126 @@
+<?php
+
+namespace binsky\yaac\Tests\Client;
+
+use binsky\yaac\Client;
+use binsky\yaac\Data\Authorization;
+use binsky\yaac\Tests\Support\ClientTestCase;
+
+/**
+ * Client::selfTest() for HTTP-01 and DNS-01, checked against simulated web servers and Cloudflare's DoH JSON API
+ */
+final class SelfTestTest extends ClientTestCase
+{
+    private const DOMAIN = 'example.org';
+
+    public function testHttpSelfTestSucceedsWhenTheFileIsServed(): void
+    {
+        [$client, $authorization] = $this->authorization();
+        $url = $this->challengeFileUrl($authorization);
+        $this->web->files[$url] = $authorization->getFile()->getContents();
+
+        self::assertTrue($client->selfTest($authorization, Client::VALIDATION_HTTP, 1));
+        self::assertSame($url, (string)$this->web->requests[0]->getUri());
+        self::assertSame('GET', $this->web->requests[0]->getMethod());
+    }
+
+    public function testHttpIsTheDefaultSelfTest(): void
+    {
+        [$client, $authorization] = $this->authorization();
+        $this->web->files[$this->challengeFileUrl($authorization)] = $authorization->getFile()->getContents();
+
+        self::assertTrue($client->selfTest($authorization));
+    }
+
+    public function testHttpSelfTestFollowsRedirects(): void
+    {
+        [$client, $authorization] = $this->authorization();
+        $url = $this->challengeFileUrl($authorization);
+        $httpsUrl = str_replace('http://', 'https://', $url);
+        $this->web->redirects[$url] = $httpsUrl;
+        $this->web->files[$httpsUrl] = $authorization->getFile()->getContents();
+
+        self::assertTrue($client->selfTest($authorization, Client::VALIDATION_HTTP, 1));
+    }
+
+    public function testHttpSelfTestFailsOnWrongContents(): void
+    {
+        [$client, $authorization] = $this->authorization();
+        $this->web->files[$this->challengeFileUrl($authorization)] = 'something else';
+
+        self::assertFalse($client->selfTest($authorization, Client::VALIDATION_HTTP, 3));
+        self::assertCount(3, $this->web->requests, 'Every attempt must be used');
+    }
+
+    public function testHttpSelfTestFailsWhenTheFileIsMissing(): void
+    {
+        [$client, $authorization] = $this->authorization();
+
+        self::assertFalse($client->selfTest($authorization, Client::VALIDATION_HTTP, 2));
+        self::assertCount(2, $this->web->requests);
+    }
+
+    public function testHttpSelfTestStopsAfterTheFirstSuccess(): void
+    {
+        [$client, $authorization] = $this->authorization();
+        $this->web->files[$this->challengeFileUrl($authorization)] = $authorization->getFile()->getContents();
+
+        self::assertTrue($client->selfTest($authorization, Client::VALIDATION_HTTP, 15));
+        self::assertCount(1, $this->web->requests);
+    }
+
+    public function testDnsSelfTestSucceedsWhenTheTxtRecordExists(): void
+    {
+        [$client, $authorization] = $this->authorization();
+        $record = $authorization->getTxtRecord();
+        $this->web->txtRecords[$record->getName()] = ['unrelated', $record->getValue()];
+
+        self::assertTrue($client->selfTest($authorization, Client::VALIDATION_DNS, 1));
+
+        $request = $this->web->requests[0];
+        self::assertSame('https', $request->getUri()->getScheme());
+        self::assertSame('cloudflare-dns.com', $request->getUri()->getHost());
+        self::assertSame('/dns-query', $request->getUri()->getPath());
+        parse_str($request->getUri()->getQuery(), $query);
+        self::assertSame(['name' => '_acme-challenge.example.org', 'type' => 'TXT'], $query);
+        self::assertSame('application/dns-json', $request->getHeaderLine('Accept'));
+    }
+
+    public function testDnsSelfTestFailsWithoutMatchingRecord(): void
+    {
+        [$client, $authorization] = $this->authorization();
+        $this->web->txtRecords[$authorization->getTxtRecord()->getName()] = ['unrelated'];
+
+        self::assertFalse($client->selfTest($authorization, Client::VALIDATION_DNS, 1));
+    }
+
+    public function testDnsSelfTestFailsWhenTheRecordDoesNotExist(): void
+    {
+        [$client, $authorization] = $this->authorization();
+
+        self::assertFalse($client->selfTest($authorization, Client::VALIDATION_DNS, 1));
+    }
+
+    public function testUnknownSelfTestTypeFails(): void
+    {
+        [$client, $authorization] = $this->authorization();
+
+        self::assertFalse($client->selfTest($authorization, 'tls-alpn-01'));
+        self::assertSame([], $this->web->requests);
+    }
+
+    /**
+     * @return array{0: \binsky\yaac\Tests\Support\TestClient, 1: Authorization}
+     */
+    private function authorization(): array
+    {
+        $client = $this->createClient();
+
+        return [$client, $client->authorize($client->createOrder([self::DOMAIN]))[0]];
+    }
+
+    private function challengeFileUrl(Authorization $authorization): string
+    {
+        return 'http://' . $authorization->getDomain() . '/.well-known/acme-challenge/' . $authorization->getFile()->getFilename();
+    }
+}

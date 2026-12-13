@@ -219,6 +219,37 @@ file_put_contents('private.key', $certificate->getPrivateKey());
 >$intermediateCertificate = $certificate->getIntermediate();
 >```
 
+### Running the tests
+
+The tests come in two layers:
+
+1. **Unit and client tests** (`tests/Unit`, `tests/Client`) run fully offline in a few seconds. The ACME
+   server, the challenge web servers and the DNS-over-HTTPS API used by the self tests are simulated
+   in-process. The fake ACME server verifies every request the client sends (JWS signatures, nonces,
+   POST-as-GET, challenge responses, CSR contents), issues real certificates from a throw-away test CA
+   and can simulate edge cases a real server cannot easily produce (asynchronous finalization,
+   `Retry-After` handling, failed issuance, unusual challenge types).
+
+   ```bash
+   composer install
+   composer test
+   ```
+
+2. **Integration tests** (`tests/Integration`) run the whole flow (account, order, HTTP-01 and DNS-01
+   validation, wildcard and ECDSA certificates) against [Pebble](https://github.com/letsencrypt/pebble),
+   Let's Encrypt's ACME test server, in strict mode. `tests/pebble.sh` starts Pebble and
+   `pebble-challtestsrv`, via Docker if available, otherwise by downloading the release binaries
+   to `.pebble/`. Without a running Pebble these tests are skipped.
+
+   ```bash
+   tests/pebble.sh start
+   composer test:integration
+   tests/pebble.sh stop
+   ```
+
+Both layers run on GitHub Actions: the first for all supported PHP versions with the newest and the
+oldest allowed dependency versions, the integration tests for the oldest and newest PHP version.
+
 ### Who is using it?
 
 Are you using this package? I would love to know.

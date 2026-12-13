@@ -1,0 +1,194 @@
+<?php
+
+namespace binsky\yaac\Tests\Unit;
+
+use binsky\yaac\Exceptions\CertificateParsingException;
+use binsky\yaac\Helper;
+use binsky\yaac\Tests\Support\Der;
+use binsky\yaac\Tests\Support\Fixtures;
+use binsky\yaac\Tests\Support\TestCa;
+use PHPUnit\Framework\TestCase;
+
+final class HelperTest extends TestCase
+{
+    /**
+     * @dataProvider safeStringProvider
+     */
+    public function testToSafeStringIsUnpaddedBase64Url(string $input, string $expected): void
+    {
+        self::assertSame($expected, Helper::toSafeString($input));
+    }
+
+    public static function safeStringProvider(): array
+    {
+        return [
+            'empty' => ['', ''],
+            'no padding needed' => ['abc', 'YWJj'],
+            'one padding char stripped' => ['ab', 'YWI'],
+            'two padding chars stripped' => ['a', 'YQ'],
+            '+ becomes -' => ["\xfb\xef", '--8'],
+            '/ becomes _' => ["\xff\xff", '__8'],
+            'RFC 7515 appendix C' => [
+                "\x03\xec\xff\xf0\x00\x00\x01\x01\xff\xff\xff\xfe",
+                'A-z_8AAAAQH____-',
+            ],
+        ];
+    }
+
+    public function testToSafeStringRoundTrips(): void
+    {
+        $data = random_bytes(257);
+
+        self::assertSame($data, Fixtures::base64UrlDecode(Helper::toSafeString($data)));
+    }
+
+    public function testGetNewKeyCreatesRsaKeyOfRequestedLength(): void
+    {
+        $pem = Helper::getNewKey(2048);
+
+        $key = openssl_pkey_get_private($pem);
+        self::assertNotFalse($key, 'getNewKey() must return a PEM encoded private key');
+        $details = openssl_pkey_get_details($key);
+        self::assertSame(OPENSSL_KEYTYPE_RSA, $details['type']);
+        self::assertSame(2048, $details['bits']);
+        self::assertStringStartsWith('-----BEGIN PRIVATE KEY-----', $pem);
+    }
+
+    public function testGetNewKeyCreatesDistinctKeys(): void
+    {
+        self::assertNotSame(Helper::getNewKey(2048), Helper::getNewKey(2048));
+    }
+
+    public function testGetCsrUsesFirstDomainAsCommonNameAndAllDomainsAsSubjectAltNames(): void
+    {
+        $key = Fixtures::rsaKey();
+        $domains = ['www.example.org', 'example.org', '*.example.net'];
+
+        $csr = Helper::getCsr($domains, $key);
+
+        self::assertStringStartsWith('-----BEGIN CERTIFICATE REQUEST-----', $csr);
+        self::assertStringEndsWith('-----END CERTIFICATE REQUEST-----', $csr, 'CSR must be trimmed');
+        self::assertSame(
+            ['C' => 'NL', 'CN' => 'www.example.org'],
+            openssl_csr_get_subject($csr),
+            'The first domain must be the common name'
+        );
+        self::assertSame($domains, Der::subjectAltDnsNames(Helper::toDer($csr)));
+    }
+
+    public function testGetCsrIsBoundToTheGivenKey(): void
+    {
+        $key = Fixtures::rsaKey();
+
+        $csr = Helper::getCsr(['example.org'], $key);
+
+        $csrPublicKey = openssl_pkey_get_details(openssl_csr_get_public_key($csr))['key'];
+        $expected = openssl_pkey_get_details(openssl_pkey_get_private($key))['key'];
+        self::assertSame($expected, $csrPublicKey);
+    }
+
+    public function testGetCsrSupportsEcKeys(): void
+    {
+        $key = Fixtures::ecKey('secp384r1');
+
+        $csr = Helper::getCsr(['example.org'], $key);
+
+        $details = openssl_pkey_get_details(openssl_csr_get_public_key($csr));
+        self::assertSame(OPENSSL_KEYTYPE_EC, $details['type']);
+        self::assertSame('secp384r1', $details['ec']['curve_name']);
+    }
+
+    public function testToDerDecodesPemBody(): void
+    {
+        $csr = Helper::getCsr(['example.org'], Fixtures::rsaKey());
+        $expected = base64_decode(implode('', array_slice(explode("\n", $csr), 1, -1)));
+
+        self::assertSame($expected, Helper::toDer($csr));
+    }
+
+    public function testToDerHandlesWindowsLineEndings(): void
+    {
+        $csr = Helper::getCsr(['example.org'], Fixtures::rsaKey());
+
+        self::assertSame(Helper::toDer($csr), Helper::toDer(str_replace("\n", "\r\n", $csr)));
+    }
+
+    public function testGetCertExpiryDateReturnsNotAfter(): void
+    {
+        $certificate = TestCa::issue(Helper::getCsr(['example.org'], Fixtures::rsaKey()), ['example.org'], 30);
+
+        $expiry = Helper::getCertExpiryDate($certificate);
+
+        self::assertSame(openssl_x509_parse($certificate)['validTo_time_t'], $expiry->getTimestamp());
+        self::assertEqualsWithDelta(time() + 30 * 86400, $expiry->getTimestamp(), 120);
+    }
+
+    public function testGetCertExpiryDateUsesTheFirstCertificateOfAChain(): void
+    {
+        $leaf = TestCa::issue(Helper::getCsr(['example.org'], Fixtures::rsaKey()), ['example.org'], 30);
+
+        $expiry = Helper::getCertExpiryDate($leaf . TestCa::certificate());
+
+        self::assertSame(openssl_x509_parse($leaf)['validTo_time_t'], $expiry->getTimestamp());
+    }
+
+    public function testGetCertExpiryDateRejectsInvalidCertificates(): void
+    {
+        $this->expectException(CertificateParsingException::class);
+
+        @Helper::getCertExpiryDate('not a certificate');
+    }
+
+    public function testGetKeyDetailsReturnsOpensslDetails(): void
+    {
+        $key = openssl_pkey_get_private(Fixtures::rsaKey());
+
+        $details = Helper::getKeyDetails($key);
+
+        self::assertSame(openssl_pkey_get_details($key), $details);
+        self::assertArrayHasKey('n', $details['rsa']);
+        self::assertArrayHasKey('e', $details['rsa']);
+    }
+
+    public function testSplitCertificateSeparatesLeafAndIntermediate(): void
+    {
+        $leaf = trim(TestCa::issue(Helper::getCsr(['example.org'], Fixtures::rsaKey()), ['example.org']));
+        $intermediate = trim(TestCa::certificate());
+
+        self::assertSame([$leaf, $intermediate], Helper::splitCertificate($leaf . "\n" . $intermediate . "\n"));
+    }
+
+    public function testSplitCertificateKeepsAdditionalChainCertificatesInTheIntermediatePart(): void
+    {
+        $leaf = trim(TestCa::issue(Helper::getCsr(['example.org'], Fixtures::rsaKey()), ['example.org']));
+        $intermediate = trim(TestCa::certificate());
+        $root = trim(TestCa::certificate());
+
+        [$domain, $rest] = Helper::splitCertificate("$leaf\n$intermediate\n$root\n");
+
+        self::assertSame($leaf, $domain);
+        self::assertSame("$intermediate\n$root", $rest);
+    }
+
+    /**
+     * @dataProvider invalidChainProvider
+     */
+    public function testSplitCertificateRejectsIncompleteChains(string $chain): void
+    {
+        $this->expectException(CertificateParsingException::class);
+
+        Helper::splitCertificate($chain);
+    }
+
+    public static function invalidChainProvider(): array
+    {
+        $single = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----";
+
+        return [
+            'empty' => [''],
+            'garbage' => ['garbage'],
+            'single certificate' => [$single . "\n"],
+            'leading garbage' => ["garbage\n$single\n$single"],
+        ];
+    }
+}
