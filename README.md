@@ -2,7 +2,7 @@
 
 <!-- keep the PHP versions in sync with the test matrix in .github/workflows/tests.yml -->
 [![Tests](https://github.com/binsky08/yaac-ng/actions/workflows/tests.yml/badge.svg?branch=master)](https://github.com/binsky08/yaac-ng/actions/workflows/tests.yml?query=branch%3Amaster)
-[![PHP 8.0 | 8.1 | 8.2 | 8.3 | 8.4 | 8.5](https://img.shields.io/badge/PHP-8.0%20%7C%208.1%20%7C%208.2%20%7C%208.3%20%7C%208.4%20%7C%208.5-777BB4?logo=php&logoColor=white)](https://github.com/binsky08/yaac-ng/actions/workflows/tests.yml?query=branch%3Amaster)
+[![PHP 8.2 | 8.3 | 8.4 | 8.5 | 8.6](https://img.shields.io/badge/PHP-8.2%20%7C%208.3%20%7C%208.4%20%7C%208.5%20%7C%208.6-777BB4?logo=php&logoColor=white)](https://github.com/binsky08/yaac-ng/actions/workflows/tests.yml?query=branch%3Amaster)
 
 Written in PHP, this client aims to be a simplified and decoupled Let’s Encrypt client, based on [ACME V2](https://tools.ietf.org/html/rfc8555).
 This fork of [afosto/yaac](https://github.com/afosto/yaac) combines some fixes and improvements,
@@ -23,7 +23,7 @@ useful in case you need to dynamically fetch and install certificates.
 
 ## Requirements
 
-- PHP 8.0+
+- PHP 8.2+
 - openssl
 - [Flysystem](http://flysystem.thephpleague.com/) (any adapter would do) - to store the Lets Encrypt account information
 - a [PSR-18](https://www.php-fig.org/psr/psr-18/) HTTP client - [Guzzle](https://docs.guzzlephp.org/) 7 or 8 is used and shipped by default
