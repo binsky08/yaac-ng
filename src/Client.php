@@ -7,6 +7,7 @@ use binsky\yaac\Data\Authorization;
 use binsky\yaac\Data\Certificate;
 use binsky\yaac\Data\Challenge;
 use binsky\yaac\Data\Order;
+use binsky\yaac\Exceptions\AcmeException;
 use binsky\yaac\Exceptions\CertificateParsingException;
 use binsky\yaac\Exceptions\CertificateSigningRequestException;
 use binsky\yaac\Exceptions\GenericYaacException;
@@ -14,14 +15,20 @@ use binsky\yaac\Exceptions\OpensslKeyParsingException;
 use binsky\yaac\Exceptions\OpensslSignatureGenerationException;
 use DateTime;
 use DateTimeInterface;
-use GuzzleHttp\Client as HttpClient;
-use GuzzleHttp\Exception\GuzzleException;
-use GuzzleHttp\Utils;
+use GuzzleHttp\Client as GuzzleClient;
+use GuzzleHttp\Psr7\HttpFactory;
+use GuzzleHttp\Psr7\Uri;
+use GuzzleHttp\Psr7\UriResolver;
 use League\Flysystem\Filesystem;
 use League\Flysystem\FilesystemException;
 use LogicException;
 use OpenSSLAsymmetricKey;
+use Psr\Http\Client\ClientExceptionInterface;
+use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\RequestFactoryInterface;
+use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\StreamFactoryInterface;
 
 class Client
 {
@@ -70,6 +77,21 @@ class Client
      */
     const VALIDATION_DNS = 'dns-01';
 
+    /**
+     * Maximum number of redirects the HTTP self-test follows, like Let's Encrypt does
+     */
+    const SELF_TEST_MAX_REDIRECTS = 10;
+
+    /**
+     * Options that take a PSR-18 client or PSR-17 factory, mapped to the interface they must implement
+     */
+    private const HTTP_OPTIONS = [
+        'http_client' => ClientInterface::class,
+        'self_test_http_client' => ClientInterface::class,
+        'request_factory' => RequestFactoryInterface::class,
+        'stream_factory' => StreamFactoryInterface::class,
+    ];
+
     protected string $nonce;
     protected Account $account;
     protected array $privateKeyDetails;
@@ -78,7 +100,11 @@ class Client
     protected array $directories = [];
     protected array $header = [];
     protected string $digest;
-    protected HttpClient $httpClient;
+    protected ClientInterface $httpClient;
+    protected ClientInterface $selfTestClient;
+    protected ClientInterface $selfTestDNSClient;
+    protected RequestFactoryInterface $requestFactory;
+    protected StreamFactoryInterface $streamFactory;
 
     /**
      * Client constructor.
@@ -90,17 +116,30 @@ class Client
      * @type Filesystem $fs Filesystem for storage of static data
      * @type string $basePath The base path for the filesystem (used to store account information and csr / keys
      * @type string $username The acme username
-     * @type string $source_ip The source IP for Guzzle (via curl.options) to bind to (defaults to 0.0.0.0 [OS default])
+     * @type string $source_ip The source IP the default Guzzle client binds to (defaults to the OS default),
+     * has no effect on a supplied http_client
+     * @type ClientInterface $http_client PSR-18 client for the ACME API (defaults to Guzzle)
+     * @type ClientInterface $self_test_http_client PSR-18 client for the HTTP and DNS self-tests (defaults to Guzzle
+     * clients with timeouts, ignoring invalid certificates of the HTTP challenge web server)
+     * @type RequestFactoryInterface $request_factory PSR-17 request factory (defaults to guzzlehttp/psr7)
+     * @type StreamFactoryInterface $stream_factory PSR-17 stream factory (defaults to guzzlehttp/psr7)
      *
+     * @throws AcmeException
+     * @throws ClientExceptionInterface
      * @throws FilesystemException
      * @throws GenericYaacException
-     * @throws GuzzleException
      * @throws OpensslKeyParsingException
      * @throws OpensslSignatureGenerationException
      * @throws LogicException
      */
     public function __construct(protected array $config = [])
     {
+        foreach (self::HTTP_OPTIONS as $option => $interface) {
+            if ($this->getOption($option) !== null && !$this->getOption($option) instanceof $interface) {
+                throw new LogicException(sprintf('The %s option must implement %s', $option, $interface));
+            }
+        }
+
         if ($this->getOption('fs', false)) {
             $this->filesystem = $this->getOption('fs');
         } else {
@@ -125,7 +164,8 @@ class Client
      * @return Order
      * @throws FilesystemException
      * @throws GenericYaacException
-     * @throws GuzzleException
+     * @throws AcmeException
+     * @throws ClientExceptionInterface
      * @throws OpensslKeyParsingException
      * @throws OpensslSignatureGenerationException
      * @throws \Exception when DateTime cannot be constructed in \binsky\yaac\Data\Order::__construct
@@ -151,7 +191,8 @@ class Client
      * @return bool
      * @throws FilesystemException
      * @throws GenericYaacException
-     * @throws GuzzleException
+     * @throws AcmeException
+     * @throws ClientExceptionInterface
      * @throws OpensslKeyParsingException
      * @throws OpensslSignatureGenerationException
      */
@@ -168,7 +209,8 @@ class Client
      * @return Order
      * @throws FilesystemException
      * @throws GenericYaacException
-     * @throws GuzzleException
+     * @throws AcmeException
+     * @throws ClientExceptionInterface
      * @throws OpensslKeyParsingException
      * @throws OpensslSignatureGenerationException
      * @throws \Exception when DateTime cannot be constructed in \binsky\yaac\Data\Order::__construct
@@ -205,7 +247,8 @@ class Client
      * @param Order $order
      * @return array|Authorization[]
      * @throws FilesystemException
-     * @throws GuzzleException
+     * @throws AcmeException
+     * @throws ClientExceptionInterface
      * @throws OpensslKeyParsingException
      * @throws OpensslSignatureGenerationException
      * @throws \Exception when DateTime cannot be constructed in \binsky\yaac\Data\Authorization::__construct
@@ -248,7 +291,7 @@ class Client
      * @param string $type
      * @param int $maxAttempts
      * @return bool
-     * @throws GuzzleException
+     * @throws ClientExceptionInterface only for the DNS self-test, the HTTP self-test treats errors as failed attempts
      */
     public function selfTest(Authorization $authorization, string $type = self::VALIDATION_HTTP, int $maxAttempts = 15): bool
     {
@@ -267,7 +310,8 @@ class Client
      * @param int $maxAttempts
      * @return bool
      * @throws FilesystemException
-     * @throws GuzzleException
+     * @throws AcmeException
+     * @throws ClientExceptionInterface
      * @throws OpensslKeyParsingException
      * @throws OpensslSignatureGenerationException
      */
@@ -314,7 +358,8 @@ class Client
      * @throws CertificateSigningRequestException
      * @throws FilesystemException
      * @throws GenericYaacException
-     * @throws GuzzleException
+     * @throws AcmeException
+     * @throws ClientExceptionInterface
      * @throws OpensslKeyParsingException also when the supplied private key is not a valid PEM encoded private key
      * @throws OpensslSignatureGenerationException
      */
@@ -375,7 +420,8 @@ class Client
      * @return string|null chain string or null
      * @throws FilesystemException
      * @throws GenericYaacException
-     * @throws GuzzleException
+     * @throws AcmeException
+     * @throws ClientExceptionInterface
      * @throws OpensslKeyParsingException
      * @throws OpensslSignatureGenerationException
      */
@@ -429,7 +475,8 @@ class Client
      * @return Account
      * @throws FilesystemException
      * @throws GenericYaacException
-     * @throws GuzzleException
+     * @throws AcmeException
+     * @throws ClientExceptionInterface
      * @throws OpensslKeyParsingException
      * @throws OpensslSignatureGenerationException
      */
@@ -461,7 +508,8 @@ class Client
      * @param string $certificateUrl
      * @return string
      * @throws FilesystemException
-     * @throws GuzzleException
+     * @throws AcmeException
+     * @throws ClientExceptionInterface
      * @throws OpensslKeyParsingException
      * @throws OpensslSignatureGenerationException
      */
@@ -475,39 +523,89 @@ class Client
     }
 
     /**
-     * Returns the ACME api configured Guzzle Client
-     * @return HttpClient
+     * URL of the ACME directory, derived from the mode or baseUriOverride option
      */
-    protected function getHttpClient(): HttpClient
+    protected function getDirectoryUrl(): string
+    {
+        return $this->getOption(
+            'baseUriOverride',
+            ($this->getOption('mode', self::MODE_LIVE) == self::MODE_LIVE) ?
+                self::DIRECTORY_LIVE : self::DIRECTORY_STAGING
+        );
+    }
+
+    /**
+     * Returns the PSR-18 client used for the ACME API: the http_client option or a default Guzzle client
+     */
+    protected function getHttpClient(): ClientInterface
     {
         if (empty($this->httpClient)) {
-            $config = [
-                'base_uri' => $this->getOption(
-                    'baseUriOverride',
-                    ($this->getOption('mode', self::MODE_LIVE) == self::MODE_LIVE) ?
-                        self::DIRECTORY_LIVE : self::DIRECTORY_STAGING
-                ),
-            ];
-            if ($this->getOption('source_ip', false) !== false) {
-                $config['curl.options']['CURLOPT_INTERFACE'] = $this->getOption('source_ip');
-            }
-            $this->httpClient = new HttpClient($config);
+            $this->httpClient = $this->getOption('http_client') ?? $this->createDefaultHttpClient();
         }
         return $this->httpClient;
     }
 
     /**
-     * Returns a Guzzle Client configured for self-test
-     * @return HttpClient
+     * Creates the Guzzle client used for the ACME API when no http_client is supplied
      */
-    protected function getSelfTestClient(): HttpClient
+    protected function createDefaultHttpClient(): ClientInterface
     {
-        return new HttpClient([
-            'verify' => false,
-            'timeout' => 10,
-            'connect_timeout' => 3,
-            'allow_redirects' => true,
-        ]);
+        $config = [];
+        $sourceIp = $this->getOption('source_ip', false);
+        if ($sourceIp !== false) {
+            // the cURL handler is used if ext-curl is available, otherwise the stream handler
+            if (defined('CURLOPT_INTERFACE')) {
+                $config['curl'] = [CURLOPT_INTERFACE => $sourceIp];
+            }
+            $config['stream_context']['socket']['bindto'] = (str_contains($sourceIp, ':') ? '[' . $sourceIp . ']' : $sourceIp) . ':0';
+        }
+        return new GuzzleClient($config);
+    }
+
+    /**
+     * Returns the PSR-18 client for the HTTP self-test: the self_test_http_client option or a default Guzzle client
+     */
+    protected function getSelfTestClient(): ClientInterface
+    {
+        if (empty($this->selfTestClient)) {
+            $this->selfTestClient = $this->getOption('self_test_http_client') ?? new GuzzleClient([
+                // like Let's Encrypt, accept any certificate when the challenge URL redirects to HTTPS
+                'verify' => false,
+                'timeout' => 10,
+                'connect_timeout' => 3,
+            ]);
+        }
+        return $this->selfTestClient;
+    }
+
+    /**
+     * Returns the PSR-18 client for Cloudflare's DNS API: the self_test_http_client option or a default Guzzle client
+     */
+    protected function getSelfTestDNSClient(): ClientInterface
+    {
+        if (empty($this->selfTestDNSClient)) {
+            $this->selfTestDNSClient = $this->getOption('self_test_http_client') ?? new GuzzleClient([
+                'timeout' => 10,
+                'connect_timeout' => 10,
+            ]);
+        }
+        return $this->selfTestDNSClient;
+    }
+
+    protected function getRequestFactory(): RequestFactoryInterface
+    {
+        if (empty($this->requestFactory)) {
+            $this->requestFactory = $this->getOption('request_factory') ?? new HttpFactory();
+        }
+        return $this->requestFactory;
+    }
+
+    protected function getStreamFactory(): StreamFactoryInterface
+    {
+        if (empty($this->streamFactory)) {
+            $this->streamFactory = $this->getOption('stream_factory') ?? new HttpFactory();
+        }
+        return $this->streamFactory;
     }
 
     /**
@@ -518,19 +616,17 @@ class Client
      */
     protected function selfHttpTest(Authorization $authorization, $maxAttempts): bool
     {
+        $url = 'http://' . $authorization->getDomain() . '/.well-known/acme-challenge/' .
+            $authorization->getFile()->getFilename();
         do {
             $maxAttempts--;
             try {
-                $response = $this->getSelfTestClient()->request(
-                    'GET',
-                    'http://' . $authorization->getDomain() . '/.well-known/acme-challenge/' .
-                    $authorization->getFile()->getFilename()
-                );
+                $response = $this->sendSelfTestRequest($this->getRequestFactory()->createRequest('GET', $url));
                 $contents = (string)$response->getBody();
-                if ($contents == $authorization->getFile()->getContents()) {
+                if ($response->getStatusCode() === 200 && $contents == $authorization->getFile()->getContents()) {
                     return true;
                 }
-            } catch (GuzzleException $e) {
+            } catch (ClientExceptionInterface $e) {
                 // ignore cause the reason could be a not yet fully set-up challenge webserver
             }
         } while ($maxAttempts > 0);
@@ -539,23 +635,58 @@ class Client
     }
 
     /**
+     * Send a self-test request, following redirects
+     *
+     * PSR-18 clients do not have to follow redirects (Guzzle does not), the challenge web server may redirect to HTTPS.
+     *
+     * @throws ClientExceptionInterface
+     */
+    protected function sendSelfTestRequest(RequestInterface $request): ResponseInterface
+    {
+        $redirects = 0;
+        while (true) {
+            $response = $this->getSelfTestClient()->sendRequest($request);
+            if (
+                !in_array($response->getStatusCode(), [301, 302, 303, 307, 308], true)
+                || $response->getHeaderLine('Location') === ''
+                || $redirects++ >= self::SELF_TEST_MAX_REDIRECTS
+            ) {
+                return $response;
+            }
+
+            try {
+                $location = UriResolver::resolve($request->getUri(), new Uri($response->getHeaderLine('Location')));
+            } catch (\InvalidArgumentException $e) {
+                // malformed Location header, Let's Encrypt would not follow it either
+                return $response;
+            }
+            $request = $this->getRequestFactory()->createRequest('GET', $location);
+        }
+    }
+
+    /**
      * Self DNS test client that uses Cloudflare's DNS API
      * @param Authorization $authorization
      * @param $maxAttempts
      * @return bool
-     * @throws GuzzleException
+     * @throws ClientExceptionInterface
      */
     protected function selfDNSTest(Authorization $authorization, $maxAttempts): bool
     {
-        do {
-            $response = $this->getSelfTestDNSClient()->get(
-                '/dns-query',
+        $url = 'https://cloudflare-dns.com/dns-query?' . http_build_query(
                 [
-                    'query' => [
-                        'name' => $authorization->getTxtRecord()->getName(),
-                        'type' => 'TXT'
-                    ]
-                ]
+                    'name' => $authorization->getTxtRecord()->getName(),
+                    'type' => 'TXT',
+                ],
+                '',
+                '&',
+                PHP_QUERY_RFC3986
+            );
+        do {
+            $response = $this->getSelfTestDNSClient()->sendRequest(
+                $this->getRequestFactory()
+                    ->createRequest('GET', $url)
+                    ->withHeader('Accept', 'application/dns-json')
             );
             $data = json_decode((string)$response->getBody(), true);
             if (isset($data['Answer'])) {
@@ -575,35 +706,23 @@ class Client
     }
 
     /**
-     * Return the preconfigured client to call Cloudflare's DNS API
-     * @return HttpClient
-     */
-    protected function getSelfTestDNSClient(): HttpClient
-    {
-        return new HttpClient([
-            'base_uri' => 'https://cloudflare-dns.com',
-            'connect_timeout' => 10,
-            'headers' => [
-                'Accept' => 'application/dns-json',
-            ],
-        ]);
-    }
-
-    /**
      * Initialize the client
+     * @throws AcmeException
+     * @throws ClientExceptionInterface
      * @throws FilesystemException
      * @throws GenericYaacException
-     * @throws GuzzleException
      * @throws OpensslKeyParsingException
      * @throws OpensslSignatureGenerationException
      */
     protected function init(): void
     {
         //Load the directories from the LE api
-        $response = $this->getHttpClient()->get('');
-        $result = Utils::jsonDecode((string)$response->getBody(), true);
+        $response = $this->sendAcmeRequest($this->getRequestFactory()->createRequest('GET', $this->getDirectoryUrl()));
+        $result = json_decode((string)$response->getBody(), true);
+        if (!is_array($result)) {
+            throw new GenericYaacException('Invalid ACME directory received from ' . $this->getDirectoryUrl());
+        }
         $this->directories = $result;
-        // print_r($this->directories);
 
         //Prepare LE account
         $this->loadKeys();
@@ -633,7 +752,8 @@ class Client
      * Agree to the terms of service
      *
      * @throws FilesystemException
-     * @throws GuzzleException
+     * @throws AcmeException
+     * @throws ClientExceptionInterface
      * @throws OpensslKeyParsingException
      * @throws OpensslSignatureGenerationException
      * @throws GenericYaacException
@@ -718,17 +838,34 @@ class Client
      * @param array $payload
      * @param string $method
      * @return ResponseInterface
-     * @throws GuzzleException
+     * @throws AcmeException
+     * @throws ClientExceptionInterface
      */
     protected function request(string $url, array $payload = [], string $method = 'POST'): ResponseInterface
     {
-        $response = $this->getHttpClient()->request($method, $url, [
-            'json' => $payload,
-            'headers' => [
-                'Content-Type' => 'application/jose+json',
-            ]
-        ]);
-        $this->nonce = $response->getHeaderLine('replay-nonce');
+        $request = $this->getRequestFactory()->createRequest($method, $url)
+            ->withHeader('Content-Type', 'application/jose+json')
+            ->withBody($this->getStreamFactory()->createStream(json_encode($payload)));
+
+        return $this->sendAcmeRequest($request);
+    }
+
+    /**
+     * Send a request to the ACME API, remembering the nonce of the response
+     *
+     * @throws AcmeException if the server responds with an error
+     * @throws ClientExceptionInterface
+     */
+    protected function sendAcmeRequest(RequestInterface $request): ResponseInterface
+    {
+        $response = $this->getHttpClient()->sendRequest($request);
+        if ($response->hasHeader('Replay-Nonce')) {
+            $this->nonce = $response->getHeaderLine('Replay-Nonce');
+        }
+
+        if ($response->getStatusCode() < 200 || $response->getStatusCode() >= 300) {
+            throw new AcmeException($request, $response);
+        }
 
         return $response;
     }
@@ -740,7 +877,8 @@ class Client
      * @param array $payload signed request payload
      * @param array|null $domains domains of the order, taken from the response identifiers if omitted
      * @return Order
-     * @throws GuzzleException
+     * @throws AcmeException
+     * @throws ClientExceptionInterface
      * @throws \Exception when DateTime cannot be constructed in \binsky\yaac\Data\Order::__construct
      */
     protected function orderFromRequest(string $url, array $payload, ?array $domains = null): Order
@@ -826,14 +964,16 @@ class Client
      *
      * @param $url
      * @return array
-     * @throws FilesystemException|GuzzleException|OpensslKeyParsingException
+     * @throws FilesystemException|AcmeException|ClientExceptionInterface|OpensslKeyParsingException
      */
     protected function getJWK($url): array
     {
         // requires nonce to be available
         if (empty($this->nonce)) {
-            $response = $this->getHttpClient()->head($this->directories[self::DIRECTORY_NEW_NONCE]);
-            $this->nonce = $response->getHeaderLine('replay-nonce');
+            $response = $this->sendAcmeRequest(
+                $this->getRequestFactory()->createRequest('HEAD', $this->getUrl(self::DIRECTORY_NEW_NONCE))
+            );
+            $this->nonce = $response->getHeaderLine('Replay-Nonce');
         }
         return [
             'alg' => 'RS256',
@@ -848,12 +988,15 @@ class Client
      *
      * @param $url
      * @return array
-     * @throws GuzzleException
+     * @throws AcmeException
+     * @throws ClientExceptionInterface
      */
     protected function getKID($url): array
     {
-        $response = $this->getHttpClient()->head($this->directories[self::DIRECTORY_NEW_NONCE]);
-        $nonce = $response->getHeaderLine('replay-nonce');
+        $response = $this->sendAcmeRequest(
+            $this->getRequestFactory()->createRequest('HEAD', $this->getUrl(self::DIRECTORY_NEW_NONCE))
+        );
+        $nonce = $response->getHeaderLine('Replay-Nonce');
 
         return [
             "alg" => "RS256",
@@ -869,7 +1012,7 @@ class Client
      * @param $payload
      * @param $url
      * @return array
-     * @throws FilesystemException|OpensslKeyParsingException|OpensslSignatureGenerationException|GuzzleException
+     * @throws FilesystemException|OpensslKeyParsingException|OpensslSignatureGenerationException|AcmeException|ClientExceptionInterface
      */
     protected function signPayloadJWK($payload, $url): array
     {
@@ -896,7 +1039,7 @@ class Client
      * @param $payload
      * @param $url
      * @return array
-     * @throws FilesystemException|OpensslKeyParsingException|OpensslSignatureGenerationException|GuzzleException
+     * @throws FilesystemException|OpensslKeyParsingException|OpensslSignatureGenerationException|AcmeException|ClientExceptionInterface
      */
     protected function signPayloadKid($payload, $url): array
     {

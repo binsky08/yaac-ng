@@ -26,6 +26,7 @@ useful in case you need to dynamically fetch and install certificates.
 - PHP 8.0+
 - openssl
 - [Flysystem](http://flysystem.thephpleague.com/) (any adapter would do) - to store the Lets Encrypt account information
+- a [PSR-18](https://www.php-fig.org/psr/psr-18/) HTTP client - [Guzzle](https://docs.guzzlephp.org/) 7 or 8 is used and shipped by default
 
 
 ## Getting started
@@ -64,6 +65,56 @@ $client = new Client([
 ```
 
 While you instantiate the client, when needed a new Let’s Encrypt account is created and then agrees to the TOS.
+
+
+### Use your own HTTP client
+
+All HTTP requests are sent through [PSR-18](https://www.php-fig.org/psr/psr-18/) clients and built with
+[PSR-17](https://www.php-fig.org/psr/psr-17/) factories. By default Guzzle (7 or 8) is used, but any implementation
+can be supplied, e.g. to add a proxy, logging or custom timeouts:
+
+```php
+$client = new Client([
+    'username'              => 'example@example.org',
+    'fs'                    => $filesystem,
+    'mode'                  => Client::MODE_STAGING,
+    // PSR-18 client for the ACME API
+    'http_client'           => $psr18Client,
+    // PSR-18 client for the HTTP and DNS self-tests, see below
+    'self_test_http_client' => $psr18SelfTestClient,
+    // PSR-17 factories, default to guzzlehttp/psr7
+    'request_factory'       => $psr17Factory,
+    'stream_factory'        => $psr17Factory,
+]);
+```
+
+Every option is optional. Without `http_client`, the `source_ip` option makes the default Guzzle client bind to the
+given local IP address. Without `self_test_http_client`, the self-tests use Guzzle clients with short timeouts, that
+accept any certificate when a challenge URL redirects to HTTPS (like Let's Encrypt does). Redirects are followed by
+the library itself, so the supplied client does not need to follow them.
+
+
+### Error handling
+
+When the ACME server rejects a request, a `binsky\yaac\Exceptions\AcmeException` is thrown. It carries the
+[problem document](https://www.rfc-editor.org/rfc/rfc8555.html#section-6.7) of the server:
+
+```php
+use binsky\yaac\Exceptions\AcmeException;
+
+try {
+    $order = $client->createOrder(['example.org']);
+} catch (AcmeException $e) {
+    $e->getStatusCode(); // e.g. 400
+    $e->getType();       // e.g. "urn:ietf:params:acme:error:rejectedIdentifier"
+    $e->getDetail();     // human readable description of the error
+    $e->getResponse();   // the PSR-7 response
+}
+```
+
+Network errors are thrown by the HTTP client as `Psr\Http\Client\ClientExceptionInterface`. Apart from a
+`LogicException` for an invalid configuration, the exceptions of this library (including `AcmeException`) extend
+`binsky\yaac\Exceptions\YaacException`.
 
 
 ### Create an order
