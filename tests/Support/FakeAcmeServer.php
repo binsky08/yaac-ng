@@ -47,6 +47,10 @@ final class FakeAcmeServer implements ClientInterface
     public string $retryAfter = '0';
     /** separate the certificates of the chain by an empty line (some CAs do this) */
     public bool $blankLineInChain = false;
+    /** line ending of the served chain, RFC 8555 allows CRLF as well */
+    public string $chainLineEnding = "\n";
+    /** serve only the end-entity certificate, like a CA issuing directly from its root */
+    public bool $omitIntermediateFromChain = false;
     /** after an asynchronous finalization, the order turns "invalid" instead of "valid" (CA failed to issue) */
     public bool $failIssuance = false;
     /** @var string[] identifiers rejected by newOrder */
@@ -453,9 +457,10 @@ final class FakeAcmeServer implements ClientInterface
         }
 
         $certificateUrl = self::BASE . '/acme/cert/' . $this->nextId();
-        $this->certificates[$certificateUrl] = TestCa::issue($pem, array_column($order['identifiers'], 'value'))
+        $chain = TestCa::issue($pem, array_column($order['identifiers'], 'value'))
             . ($this->blankLineInChain ? "\n" : '')
-            . TestCa::certificate();
+            . ($this->omitIntermediateFromChain ? '' : TestCa::certificate());
+        $this->certificates[$certificateUrl] = str_replace("\n", $this->chainLineEnding, $chain);
         $order['csr'] = $pem;
         $order['finalized'] = true;
         $order['certificate'] = $certificateUrl;

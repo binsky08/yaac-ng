@@ -155,27 +155,44 @@ class Helper
     }
 
     /**
-     * Split a two certificate bundle into separate multi-line string certificates
+     * Split a PEM certificate chain (RFC 8555, section 9.1) into its certificates
+     *
+     * Accepts any number of certificates, separated by any amount of whitespace, with LF or CRLF line endings.
+     *
      * @param string $chain
-     * @return string[] [$domain, $intermediate]
-     * @throws CertificateParsingException
+     * @return string[] PEM certificates with LF line endings, the end-entity certificate first
+     * @throws CertificateParsingException if the chain contains no certificate or anything besides certificates
      */
-    public static function splitCertificate(string $chain): array
+    public static function splitChain(string $chain): array
     {
-        preg_match(
-            '/^(?<domain>-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----)\n'
-            . '(?<intermediate>-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----)$/s',
-            $chain,
-            $certificates
-        );
+        $chain = str_replace(["\r\n", "\r"], "\n", $chain);
+        $pattern = '/-----BEGIN CERTIFICATE-----\n.+?\n-----END CERTIFICATE-----/s';
 
-        $domain = $certificates['domain'] ?? null;
-        $intermediate = $certificates['intermediate'] ?? null;
-
-        if (!$domain || !$intermediate) {
+        preg_match_all($pattern, $chain, $certificates);
+        if (empty($certificates[0]) || trim(preg_replace($pattern, '', $chain)) !== '') {
             throw new CertificateParsingException('Could not parse certificate string');
         }
 
-        return [$domain, $intermediate];
+        return $certificates[0];
+    }
+
+    /**
+     * Split a certificate chain into the end-entity certificate and its intermediate certificate(s)
+     *
+     * @param string $chain
+     * @return string[] [$domain, $intermediate], $intermediate contains all further certificates separated by a
+     * line break
+     * @throws CertificateParsingException if the chain cannot be parsed or contains no intermediate certificate
+     */
+    public static function splitCertificate(string $chain): array
+    {
+        $certificates = self::splitChain($chain);
+        $domain = array_shift($certificates);
+
+        if ($certificates === []) {
+            throw new CertificateParsingException('The certificate chain contains no intermediate certificate');
+        }
+
+        return [$domain, implode("\n", $certificates)];
     }
 }

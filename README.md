@@ -309,6 +309,14 @@ file_put_contents('private.key', $certificate->getPrivateKey());
 >$domainCertificate = $certificate->getCertificate(false);
 >$intermediateCertificate = $certificate->getIntermediate();
 >```
+>If the CA sends more than one intermediate certificate, `getIntermediate()` returns all of them, separated by a line
+>break, and `getIntermediates()` returns them as an array.
+
+A certificate chain without intermediate certificate is rejected with a `CertificateParsingException`, since most
+TLS clients cannot verify such a certificate unless they trust its issuer directly. Public CAs like Let's Encrypt
+always send an intermediate. If you use a private CA that issues certificates directly from its root, set the
+`allow_chain_without_intermediate` option to `true` when creating the client: `getCertificate()` then only contains
+the end-entity certificate, and `getIntermediate()` / `getIntermediates()` are empty.
 
 ### Running the tests
 

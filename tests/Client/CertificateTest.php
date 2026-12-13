@@ -5,6 +5,7 @@ namespace binsky\yaac\Tests\Client;
 use binsky\yaac\Data\Certificate;
 use binsky\yaac\Data\Order;
 use binsky\yaac\Exceptions\AcmeException;
+use binsky\yaac\Exceptions\CertificateParsingException;
 use binsky\yaac\Exceptions\GenericYaacException;
 use binsky\yaac\Exceptions\OpensslKeyParsingException;
 use binsky\yaac\Helper;
@@ -146,6 +147,43 @@ final class CertificateTest extends ClientTestCase
 
         self::assertDoesNotMatchRegularExpression('/^\s*$/m', $certificate->getCertificate());
         $this->assertValidCertificate($certificate, $order, ['example.org', 'www.example.org']);
+    }
+
+    public function testNormalizesCrlfLineEndingsOfTheChain(): void
+    {
+        $this->acme->chainLineEnding = "\r\n";
+        $client = $this->createClient();
+        $order = $this->createReadyOrder($client);
+
+        $certificate = $client->getCertificate($order);
+
+        self::assertStringNotContainsString("\r", $certificate->getCertificate());
+        $this->assertValidCertificate($certificate, $order, ['example.org', 'www.example.org']);
+    }
+
+    public function testRejectsChainWithoutIntermediateByDefault(): void
+    {
+        $this->acme->omitIntermediateFromChain = true;
+        $client = $this->createClient();
+        $order = $this->createReadyOrder($client);
+
+        $this->expectException(CertificateParsingException::class);
+        $this->expectExceptionMessage('set the allow_chain_without_intermediate option');
+
+        $client->getCertificate($order);
+    }
+
+    public function testAcceptsChainWithoutIntermediateWhenAllowed(): void
+    {
+        $this->acme->omitIntermediateFromChain = true;
+        $client = $this->createClient(['allow_chain_without_intermediate' => true]);
+        $order = $this->createReadyOrder($client);
+
+        $certificate = $client->getCertificate($order);
+
+        self::assertSame(trim($certificate->getCertificate()), $certificate->getCertificate(false));
+        self::assertSame('', $certificate->getIntermediate());
+        self::assertSame(1, openssl_x509_verify($certificate->getCertificate(false), openssl_pkey_get_public(TestCa::certificate())));
     }
 
     public function testAsyncFinalizationPollsTheOrderUntilTheCertificateIsIssued(): void

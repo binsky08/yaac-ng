@@ -201,10 +201,49 @@ final class HelperTest extends TestCase
         self::assertSame("$intermediate\n$root", $rest);
     }
 
+    public function testSplitCertificateRejectsChainWithoutIntermediate(): void
+    {
+        $leaf = trim(TestCa::issue(Helper::getCsr(['example.org'], Fixtures::rsaKey()), ['example.org']));
+
+        $this->expectException(CertificateParsingException::class);
+        $this->expectExceptionMessage('The certificate chain contains no intermediate certificate');
+
+        Helper::splitCertificate($leaf . "\n");
+    }
+
+    public function testSplitChainReturnsSingleCertificate(): void
+    {
+        $leaf = trim(TestCa::issue(Helper::getCsr(['example.org'], Fixtures::rsaKey()), ['example.org']));
+
+        self::assertSame([$leaf], Helper::splitChain($leaf . "\n"));
+    }
+
+    public function testSplitCertificateAcceptsCrlfLineEndings(): void
+    {
+        $leaf = trim(TestCa::issue(Helper::getCsr(['example.org'], Fixtures::rsaKey()), ['example.org']));
+        $intermediate = trim(TestCa::certificate());
+
+        $chain = str_replace("\n", "\r\n", $leaf . "\n" . $intermediate . "\n");
+
+        self::assertSame([$leaf, $intermediate], Helper::splitCertificate($chain), 'Certificates are returned with LF');
+    }
+
+    public function testSplitChainReturnsEveryCertificateInOrder(): void
+    {
+        $leaf = trim(TestCa::issue(Helper::getCsr(['example.org'], Fixtures::rsaKey()), ['example.org']));
+        $intermediate = trim(TestCa::certificate());
+        $crossSigned = trim(TestCa::issue(Helper::getCsr(['cross.example.org'], Fixtures::rsaKey()), ['cross.example.org']));
+
+        $chain = "$leaf\r\n\r\n$intermediate\n  \n$crossSigned";
+
+        self::assertSame([$leaf, $intermediate, $crossSigned], Helper::splitChain($chain));
+    }
+
     #[DataProvider('invalidChainProvider')]
-    public function testSplitCertificateRejectsIncompleteChains(string $chain): void
+    public function testSplitCertificateRejectsInvalidChains(string $chain): void
     {
         $this->expectException(CertificateParsingException::class);
+        $this->expectExceptionMessage('Could not parse certificate string');
 
         Helper::splitCertificate($chain);
     }
@@ -215,9 +254,13 @@ final class HelperTest extends TestCase
 
         return [
             'empty' => [''],
+            'whitespace' => [" \n\r\n"],
             'garbage' => ['garbage'],
-            'single certificate' => [$single . "\n"],
             'leading garbage' => ["garbage\n$single\n$single"],
+            'text between certificates' => ["$single\nsubject=CN = example.org\n$single"],
+            'trailing garbage' => ["$single\n$single\ngarbage"],
+            'unterminated certificate' => ["$single\n-----BEGIN CERTIFICATE-----\nMIIB\n"],
+            'private key' => ["-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----"],
         ];
     }
 }

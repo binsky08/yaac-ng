@@ -123,6 +123,8 @@ class Client
      * clients with timeouts, ignoring invalid certificates of the HTTP challenge web server)
      * @type RequestFactoryInterface $request_factory PSR-17 request factory (defaults to guzzlehttp/psr7)
      * @type StreamFactoryInterface $stream_factory PSR-17 stream factory (defaults to guzzlehttp/psr7)
+     * @type bool $allow_chain_without_intermediate accept certificate chains without intermediate certificate, for
+     * private CAs that issue certificates directly from their root (defaults to false)
      *
      * @throws AcmeException
      * @throws ClientExceptionInterface
@@ -410,7 +412,12 @@ class Client
             throw new GenericYaacException('Could not obtain certificate');
         }
 
-        return new Certificate($privateKey, $csr, $chain);
+        return new Certificate(
+            $privateKey,
+            $csr,
+            $chain,
+            (bool)$this->getOption('allow_chain_without_intermediate', false)
+        );
     }
 
     /**
@@ -519,7 +526,9 @@ class Client
             $certificateUrl,
             $this->signPayloadKid(null, $certificateUrl)
         );
-        return preg_replace('/^[ \t]*[\r\n]+/m', '', (string)$certificateResponse->getBody());
+        // normalize line endings to LF and remove empty lines between the certificates
+        $chain = str_replace(["\r\n", "\r"], "\n", (string)$certificateResponse->getBody());
+        return preg_replace('/^[ \t]*\n+/m', '', $chain);
     }
 
     /**
