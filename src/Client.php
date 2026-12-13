@@ -141,27 +141,7 @@ class Client
             $url = $url . '/' . $this->getAccount()->getId() . '/' . $idOrUrl;
         }
 
-        $response = $this->request($url, $this->signPayloadKid(null, $url));
-        $data = json_decode((string)$response->getBody(), true);
-
-        $domains = [];
-        foreach ($data['identifiers'] as $identifier) {
-            $domains[] = $identifier['value'];
-        }
-
-        // certificate provided here only by asynchronous order finalization
-        $certificate = (!empty($data['certificate'])) ? $data['certificate'] : '';
-
-        return new Order(
-            $domains,
-            $url,
-            $data['status'],
-            $data['expires'],
-            $data['identifiers'],
-            $data['authorizations'],
-            $data['finalize'],
-            $certificate,
-        );
+        return $this->orderFromRequest($url, $this->signPayloadKid(null, $url));
     }
 
     /**
@@ -177,7 +157,7 @@ class Client
      */
     public function isReady(Order $order): bool
     {
-        $order = $this->getOrder($order->getURL() ?? $order->getId());
+        $order = $this->getOrder($order->getURL());
         return $order->getStatus() == 'ready';
     }
 
@@ -205,23 +185,17 @@ class Client
         }
 
         $url = $this->getUrl(self::DIRECTORY_NEW_ORDER);
-        $response = $this->request($url, $this->signPayloadKid(
-            [
-                'identifiers' => $identifiers,
-            ],
-            $url
-        ));
 
-        $data = json_decode((string)$response->getBody(), true);
-
-        return new Order(
-            $domains,
-            $response->getHeaderLine('location'),
-            $data['status'],
-            $data['expires'],
-            $data['identifiers'],
-            $data['authorizations'],
-            $data['finalize']
+        // keep the domains in the order given by the caller, the first one is used as CSR common name
+        return $this->orderFromRequest(
+            $url,
+            $this->signPayloadKid(
+                [
+                    'identifiers' => $identifiers,
+                ],
+                $url
+            ),
+            $domains
         );
     }
 
@@ -422,7 +396,7 @@ class Client
             # initial sleep to respect the Retry-After header if not changed by the user
             sleep($retryAfterSeconds);
             do {
-                $order = $this->getOrder($initialOrder->getURL() ?? $initialOrder->getId());
+                $order = $this->getOrder($initialOrder->getURL());
 
                 if ('valid' == $order->getStatus()) {
                     return $this->getCertificateChain($order->getCertificate());
@@ -743,6 +717,42 @@ class Client
         $this->nonce = $response->getHeaderLine('replay-nonce');
 
         return $response;
+    }
+
+    /**
+     * Request an order resource and build an Order object from the response
+     *
+     * @param string $url the newOrder URL or the URL of an existing order (POST-as-GET)
+     * @param array $payload signed request payload
+     * @param array|null $domains domains of the order, taken from the response identifiers if omitted
+     * @return Order
+     * @throws GuzzleException
+     * @throws \Exception when DateTime cannot be constructed in \binsky\yaac\Data\Order::__construct
+     */
+    protected function orderFromRequest(string $url, array $payload, ?array $domains = null): Order
+    {
+        $response = $this->request($url, $payload);
+        $data = json_decode((string)$response->getBody(), true);
+
+        if ($domains === null) {
+            $domains = [];
+            foreach ($data['identifiers'] as $identifier) {
+                $domains[] = $identifier['value'];
+            }
+        }
+
+        return new Order(
+            $domains,
+            // only newOrder responses carry the order URL in the Location header, fetching an existing order does not
+            $response->getHeaderLine('Location') ?: $url,
+            $data['status'],
+            $data['expires'],
+            $data['identifiers'],
+            $data['authorizations'],
+            $data['finalize'],
+            // the certificate URL is only present once the order is valid (e.g. after asynchronous finalization)
+            $data['certificate'] ?? '',
+        );
     }
 
     /**
