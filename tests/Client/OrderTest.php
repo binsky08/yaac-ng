@@ -6,6 +6,7 @@ use binsky\yaac\Client;
 use binsky\yaac\Data\Authorization;
 use binsky\yaac\Data\Order;
 use binsky\yaac\Exceptions\AcmeException;
+use binsky\yaac\Exceptions\ChallengeFailedException;
 use binsky\yaac\Tests\Support\ClientTestCase;
 use binsky\yaac\Tests\Support\FakeAcmeServer;
 use binsky\yaac\Tests\Support\Fixtures;
@@ -254,5 +255,48 @@ final class OrderTest extends ClientTestCase
         // 1x authorize() + exactly one poll in validate()
         self::assertCount(2, $this->acme->signedRequestsTo($order->getAuthorizationURLs()[0]));
         self::assertFalse($client->isReady($order));
+    }
+
+    public function testValidateThrowsTheValidationErrorOnceTheAuthorizationIsInvalid(): void
+    {
+        $this->acme->failValidation = true;
+        $client = $this->createClient();
+        $order = $client->createOrder(['example.org']);
+        $challenge = $client->authorize($order)[0]->getHttpChallenge();
+        $detail = 'Invalid response from http://example.org/.well-known/acme-challenge/' . $challenge->getToken() . ': 404';
+
+        try {
+            $client->validate($challenge);
+            self::fail('Expected a ChallengeFailedException');
+        } catch (ChallengeFailedException $exception) {
+            self::assertSame(
+                'Validation of the http-01 challenge for example.org failed: '
+                . 'urn:ietf:params:acme:error:unauthorized (' . $detail . ')',
+                $exception->getMessage()
+            );
+            self::assertSame('urn:ietf:params:acme:error:unauthorized', $exception->getType());
+            self::assertSame($detail, $exception->getDetail());
+            self::assertSame(403, $exception->getProblem()['status']);
+            self::assertSame($challenge, $exception->getChallenge());
+            self::assertSame('invalid', $exception->getAuthorizationData()['status']);
+        }
+
+        // 1x authorize() + one poll, an invalid authorization is final
+        self::assertCount(2, $this->acme->signedRequestsTo($order->getAuthorizationURLs()[0]));
+    }
+
+    public function testValidateRespectsRetryAfterBetweenPolls(): void
+    {
+        $this->acme->authorizationPollsUntilValid = 1;
+        $this->acme->authorizationRetryAfter = '0';
+        $client = $this->createClient();
+        $order = $client->createOrder(['example.org']);
+        $challenge = $client->authorize($order)[0]->getHttpChallenge();
+
+        $start = microtime(true);
+        // without Retry-After, the client would wait ceil(15 / 2) = 8 seconds between the two polls
+        self::assertTrue($client->validate($challenge, 2));
+
+        self::assertLessThan(1.0, microtime(true) - $start);
     }
 }

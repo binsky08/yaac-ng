@@ -5,6 +5,7 @@ namespace binsky\yaac\Tests\Integration;
 use binsky\yaac\Client;
 use binsky\yaac\Data\Certificate;
 use binsky\yaac\Exceptions\AcmeException;
+use binsky\yaac\Exceptions\ChallengeFailedException;
 use binsky\yaac\Tests\Support\Fixtures;
 use binsky\yaac\Tests\Support\Pebble\ChallTestSrv;
 use binsky\yaac\Tests\Support\Pebble\PebbleClient;
@@ -117,6 +118,26 @@ final class PebbleTest extends TestCase
 
         self::assertSame($key, $certificate->getPrivateKey());
         $this->assertCertificateFor($certificate, ['*.' . $domain]);
+    }
+
+    public function testFailedValidationRaisesTheValidationError(): void
+    {
+        $client = $this->createClient();
+        $domain = $this->randomDomain();
+        $authorization = $client->authorize($client->createOrder([$domain]))[0];
+
+        try {
+            // the challenge file is not served
+            $client->validate($authorization->getHttpChallenge());
+            self::fail('Expected a ChallengeFailedException');
+        } catch (ChallengeFailedException $exception) {
+            self::assertSame('invalid', $exception->getAuthorizationData()['status']);
+            self::assertSame('urn:ietf:params:acme:error:unauthorized', $exception->getType());
+            self::assertStringStartsWith(
+                "Validation of the http-01 challenge for $domain failed: urn:ietf:params:acme:error:unauthorized (",
+                $exception->getMessage()
+            );
+        }
     }
 
     public function testRejectedIdentifiersRaiseAcmeErrors(): void

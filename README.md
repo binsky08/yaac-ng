@@ -68,6 +68,15 @@ Typical usage of the `Client` stays the same, but check the following breaking c
   from the Let's Encrypt URL layout, which fails with other CAs. Passing anything but an absolute HTTP(S) URL now
   throws an `InvalidArgumentException`. Store `$order->getURL()` instead of `$order->getId()` to fetch the order
   again. The parameter was renamed from `$idOrUrl` to `$url`, which matters if you use named arguments.
+- **`validate()` throws a `ChallengeFailedException` when the validation failed.** v2 kept polling the invalid
+  authorization until all attempts were used up and then returned `false`. `false` now only means that the
+  authorization is still pending. The exception carries the reason reported by the CA (see
+  [Request validation](#request-validation)).
+- **`getCertificate()` throws an `OrderFailedException` when the CA failed to issue the certificate**, with the
+  reported error, instead of the `GenericYaacException` "Could not obtain certificate". If the order is still
+  processing after the last attempt, a `GenericYaacException` with a more detailed message is still thrown.
+  `Retry-After` headers are now respected before every poll, not only after the finalization, and the protected
+  method `doAsyncOrderFinalization()` returns the chain or throws instead of returning `null`.
 
 
 ## Getting started
@@ -152,6 +161,11 @@ try {
     $e->getResponse();   // the PSR-7 response
 }
 ```
+
+When the ACME server reports that a challenge or an order failed, a `ChallengeFailedException` (see [Request validation](#request-validation))
+or an `OrderFailedException` (see [Get the certificate](#get-the-certificate)) is thrown.
+Like `AcmeException`, they extend `binsky\yaac\Exceptions\ProblemException`, which provides `getType()`,
+`getDetail()` and `getProblem()`.
 
 Network errors are thrown by the HTTP client as `Psr\Http\Client\ClientExceptionInterface`. Apart from a
 `LogicException` for an invalid configuration and an `InvalidArgumentException` for an invalid argument (e.g. an
@@ -274,8 +288,28 @@ foreach ($authorizations as $authorization) {
 }
 ```
 
-The code above will first perform a self test and, if successful, will do 15 attempts to ask Let’s Encrypt to validate the challenge (with 1 second intervals) and
-retrieve an updated status (it might take Let’s Encrypt a few seconds to validate the challenge).
+`validate()` asks Let’s Encrypt to validate the challenge and then polls the authorization up to 15 times (it might
+take Let’s Encrypt a few seconds to validate the challenge), waiting between the attempts as long as a `Retry-After`
+header asks for (at most 30 seconds), or a few seconds without such a header. It returns `true` once the
+authorization is valid, and `false` if it is still pending after the last attempt, so you can call it again later.
+
+If the validation failed, the authorization becomes invalid and will never be valid again, so `validate()` throws a
+`binsky\yaac\Exceptions\ChallengeFailedException` with the reason reported by Let’s Encrypt. Fix the cause and start
+over with a new order:
+
+```php
+use binsky\yaac\Exceptions\ChallengeFailedException;
+
+try {
+    $client->validate($authorization->getHttpChallenge(), 15);
+} catch (ChallengeFailedException $e) {
+    $e->getMessage(); // e.g. "Validation of the http-01 challenge for example.org failed:
+                      // urn:ietf:params:acme:error:unauthorized (Invalid response from http://...: 404)"
+    $e->getType();    // e.g. "urn:ietf:params:acme:error:unauthorized"
+    $e->getDetail();  // the reason reported by the ACME server
+    $e->getAuthorizationData(); // the authorization object, incl. the "validationRecord" of the challenges
+}
+```
 
 
 ### Get the certificate
@@ -310,6 +344,18 @@ $certificate = $client->getCertificate($order, privateKey: $pem);
 This only affects the certificate key: the account key stays an RSA key, so `key_length` must remain
 a valid RSA key size (2048 or more). Let's Encrypt accepts the ECDSA curves P-256 (`prime256v1`) and
 P-384 (`secp384r1`).
+
+Let's Encrypt may issue the certificate asynchronously. `getCertificate()` then polls the order up to `$maxAttempts`
+(15) times, waiting as long as a `Retry-After` header asks for, but at most `$respectRetryAfterBelowNSeconds` (30)
+seconds, or `$delay` (1) seconds without such a header:
+
+```php
+$certificate = $client->getCertificate($order, maxAttempts: 15, delay: 1, respectRetryAfterBelowNSeconds: 30);
+```
+
+If the CA fails to issue the certificate, the order becomes invalid and a
+`binsky\yaac\Exceptions\OrderFailedException` with the reported error (`getType()`, `getDetail()`) is thrown. If the
+order is still processing after the last attempt, a `GenericYaacException` is thrown.
 
 We now have the certificate, to store it on the filesystem:
 ```php

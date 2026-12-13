@@ -10,11 +10,14 @@ use binsky\yaac\Data\Order;
 use binsky\yaac\Exceptions\AcmeException;
 use binsky\yaac\Exceptions\CertificateParsingException;
 use binsky\yaac\Exceptions\CertificateSigningRequestException;
+use binsky\yaac\Exceptions\ChallengeFailedException;
 use binsky\yaac\Exceptions\GenericYaacException;
 use binsky\yaac\Exceptions\OpensslKeyParsingException;
+use binsky\yaac\Exceptions\OrderFailedException;
 use binsky\yaac\Exceptions\OpensslSignatureGenerationException;
 use DateTime;
 use DateTimeInterface;
+use DateTimeZone;
 use GuzzleHttp\Client as GuzzleClient;
 use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\Uri;
@@ -67,6 +70,11 @@ class Client
      * Order certificate directory
      */
     const DIRECTORY_NEW_ORDER = 'newOrder';
+
+    /**
+     * Default for the maximum number of seconds to wait for a "Retry-After" header while polling
+     */
+    const RETRY_AFTER_MAX_SECONDS = 30;
 
     /**
      * Http validation
@@ -310,9 +318,14 @@ class Client
     /**
      * Validate a challenge
      *
+     * Asks the ACME server to validate the challenge and polls the authorization until it is no longer pending,
+     * waiting as long as a "Retry-After" header asks for (at most RETRY_AFTER_MAX_SECONDS) between the attempts.
+     *
      * @param Challenge $challenge
-     * @param int $maxAttempts
-     * @return bool
+     * @param int $maxAttempts number of times the authorization is polled
+     * @return bool true when the authorization is valid, false when it is still pending after $maxAttempts
+     * @throws ChallengeFailedException when the authorization became invalid (or expired, deactivated, revoked),
+     * with the validation error reported by the ACME server
      * @throws FilesystemException
      * @throws AcmeException
      * @throws ClientExceptionInterface
@@ -328,20 +341,29 @@ class Client
             $this->signPayloadKid(new \stdClass(), $challenge->getUrl())
         );
 
-        $data = [];
         do {
             $response = $this->request(
                 $challenge->getAuthorizationURL(),
                 $this->signPayloadKid(null, $challenge->getAuthorizationURL())
             );
             $data = json_decode((string)$response->getBody(), true);
-            if ($maxAttempts > 1 && $data['status'] != 'valid') {
-                sleep(ceil(15 / $maxAttempts));
+            $status = $data['status'] ?? null;
+
+            if ($status === 'valid') {
+                return true;
+            }
+            // every other status than "pending" is final (RFC 8555, section 7.1.6)
+            if ($status !== 'pending') {
+                throw new ChallengeFailedException($challenge, is_array($data) ? $data : []);
+            }
+
+            if ($maxAttempts > 1) {
+                sleep($this->getRetryAfter($response, self::RETRY_AFTER_MAX_SECONDS) ?? (int)ceil(15 / $maxAttempts));
             }
             $maxAttempts--;
-        } while ($maxAttempts > 0 && $data['status'] != 'valid');
+        } while ($maxAttempts > 0);
 
-        return isset($data['status']) && $data['status'] == 'valid';
+        return false;
     }
 
     /**
@@ -352,16 +374,17 @@ class Client
      * a new RSA key of `key_length` bits is generated.
      *
      * @param Order $order
-     * @param int $maxAttempts number of attempts to fetch an async processed certificate
-     * @param int $delay number of seconds to sleep between the attempts to fetch an async processed certificate
-     * @param int $respectRetryAfterBelowNSeconds respect "Retry-After" response header if it is below n (=30) seconds.
-     * After this, the attempt-delay combination will be applied if the certificate status is still in processing state.
+     * @param int $maxAttempts number of times the order is polled while the certificate is processed asynchronously
+     * @param int $delay number of seconds to sleep between two polls, if the server sends no "Retry-After" header
+     * @param int $respectRetryAfterBelowNSeconds maximum number of seconds to wait for a "Retry-After" header,
+     * longer delays are shortened to it
      * @param string|null $privateKey PEM encoded private key to use for the CSR (unencrypted)
      * @return Certificate
+     * @throws OrderFailedException when the order became invalid, with the error reported by the ACME server
      * @throws CertificateParsingException
      * @throws CertificateSigningRequestException
      * @throws FilesystemException
-     * @throws GenericYaacException
+     * @throws GenericYaacException when the order is still processing after $maxAttempts
      * @throws AcmeException
      * @throws ClientExceptionInterface
      * @throws OpensslKeyParsingException also when the supplied private key is not a valid PEM encoded private key
@@ -371,7 +394,7 @@ class Client
         Order   $order,
         int     $maxAttempts = 15,
         int     $delay = 1,
-        int     $respectRetryAfterBelowNSeconds = 30,
+        int     $respectRetryAfterBelowNSeconds = self::RETRY_AFTER_MAX_SECONDS,
         ?string $privateKey = null,
     ): Certificate
     {
@@ -402,16 +425,12 @@ class Client
         } else {
             $chain = $this->doAsyncOrderFinalization(
                 $order,
-                $data,
+                is_array($data) ? $data : [],
                 $response,
                 $maxAttempts,
                 $delay,
                 $respectRetryAfterBelowNSeconds
             );
-        }
-
-        if (empty($chain)) {
-            throw new GenericYaacException('Could not obtain certificate');
         }
 
         return new Certificate(
@@ -426,56 +445,83 @@ class Client
      * Asynchronous order finalization for a Let's Encrypt certificate, based on RFC8555.
      * https://www.rfc-editor.org/rfc/rfc8555.html#section-7.4.2:~:text=%22processing%22:%20The%20certificate%20is%20being%20issued
      *
-     * @return string|null chain string or null
+     * Polls the order while it is "processing". Before each poll, it waits as long as the "Retry-After" header of
+     * the previous response asks for (at most $maxRetryAfter seconds), or $delay seconds without such a header.
+     *
+     * @param Order $order the finalized order
+     * @param array $data the decoded order object returned by the finalize request
+     * @param ResponseInterface $response the response of the finalize request
+     * @return string the certificate chain
+     * @throws OrderFailedException when the order became invalid
+     * @throws GenericYaacException when the order is still processing after $maxAttempts, or has an unexpected status
      * @throws FilesystemException
-     * @throws GenericYaacException
      * @throws AcmeException
      * @throws ClientExceptionInterface
      * @throws OpensslKeyParsingException
      * @throws OpensslSignatureGenerationException
      */
     protected function doAsyncOrderFinalization(
-        Order             $initialOrder,
-        mixed             $data,
+        Order             $order,
+        array             $data,
         ResponseInterface $response,
         int               $maxAttempts,
         int               $delay,
-        int               $respectRetryAfterBelowNSeconds
-    ): string|null
+        int               $maxRetryAfter
+    ): string
     {
-        if ('processing' == $data['status']) {
-            $retryAfterLine = $response->getHeaderLine('Retry-After');
+        for ($attempt = 0; ; $attempt++) {
+            $status = $data['status'] ?? null;
 
-            if (!is_numeric($retryAfterLine)) {
-                try {
-                    $retryAfterLine = (new DateTime($retryAfterLine))->getTimestamp() - time();
-                } catch (\Exception $e) {
-                    # disable initial Retry-After sleep in case of a parsing error
-                    $retryAfterLine = 0;
-                }
+            if ($status === 'valid' && !empty($data['certificate'])) {
+                return $this->getCertificateChain($data['certificate']);
+            }
+            if ($status === 'invalid') {
+                throw new OrderFailedException($order->getURL(), $data);
+            }
+            if ($status !== 'processing') {
+                throw new GenericYaacException(sprintf(
+                    'Could not obtain certificate, order %s has the unexpected status %s',
+                    $order->getURL(),
+                    is_string($status) ? $status : 'null'
+                ));
+            }
+            if ($attempt >= $maxAttempts) {
+                throw new GenericYaacException(sprintf(
+                    'Could not obtain certificate, order %s is still processing after %d attempts',
+                    $order->getURL(),
+                    $maxAttempts
+                ));
             }
 
-            $retryAfterSeconds = (int)$retryAfterLine;
-            $retryAfterSeconds = match (true) {
-                empty($retryAfterSeconds), $retryAfterSeconds < 0 => 0,
-                $retryAfterSeconds > $respectRetryAfterBelowNSeconds => $respectRetryAfterBelowNSeconds,
-                default => $retryAfterSeconds
-            };
+            sleep($this->getRetryAfter($response, $maxRetryAfter) ?? $delay);
 
-            # initial sleep to respect the Retry-After header if not changed by the user
-            sleep($retryAfterSeconds);
-            do {
-                $order = $this->getOrder($initialOrder->getURL());
-
-                if ('valid' == $order->getStatus()) {
-                    return $this->getCertificateChain($order->getCertificate());
-                }
-
-                $maxAttempts--;
-                sleep($delay);
-            } while ($maxAttempts > 0);
+            $response = $this->request($order->getURL(), $this->signPayloadKid(null, $order->getURL()));
+            $data = json_decode((string)$response->getBody(), true);
+            $data = is_array($data) ? $data : [];
         }
-        return null;
+    }
+
+    /**
+     * Returns the number of seconds a "Retry-After" header asks to wait, at most $maxSeconds
+     *
+     * @return int|null null if the header is missing, invalid or in the past
+     */
+    protected function getRetryAfter(ResponseInterface $response, int $maxSeconds): ?int
+    {
+        $value = trim($response->getHeaderLine('Retry-After'));
+
+        if (preg_match('/^\d+$/', $value)) {
+            $seconds = (int)$value;
+        } else {
+            // HTTP-date, e.g. "Wed, 21 Oct 2015 07:28:00 GMT" (RFC 9110, section 10.2.3)
+            $date = DateTime::createFromFormat('D, d M Y H:i:s \G\M\T', $value, new DateTimeZone('UTC'));
+            if ($date === false) {
+                return null;
+            }
+            $seconds = $date->getTimestamp() - time();
+        }
+
+        return $seconds < 0 ? null : min($seconds, max(0, $maxSeconds));
     }
 
     /**

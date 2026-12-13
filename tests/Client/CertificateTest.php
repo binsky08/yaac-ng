@@ -8,6 +8,7 @@ use binsky\yaac\Exceptions\AcmeException;
 use binsky\yaac\Exceptions\CertificateParsingException;
 use binsky\yaac\Exceptions\GenericYaacException;
 use binsky\yaac\Exceptions\OpensslKeyParsingException;
+use binsky\yaac\Exceptions\OrderFailedException;
 use binsky\yaac\Helper;
 use binsky\yaac\Tests\Support\ClientTestCase;
 use binsky\yaac\Tests\Support\Der;
@@ -210,13 +211,16 @@ final class CertificateTest extends ClientTestCase
             $client->getCertificate($order, 3, 0);
             self::fail('Expected a GenericYaacException');
         } catch (GenericYaacException $exception) {
-            self::assertSame('Could not obtain certificate', $exception->getMessage());
+            self::assertSame(
+                'Could not obtain certificate, order ' . $order->getURL() . ' is still processing after 3 attempts',
+                $exception->getMessage()
+            );
         }
 
         self::assertCount(3, $this->acme->signedRequestsTo($order->getURL()));
     }
 
-    public function testAsyncFinalizationFailsWhenTheOrderBecomesInvalid(): void
+    public function testAsyncFinalizationThrowsTheErrorOfAnInvalidOrder(): void
     {
         $this->acme->asyncFinalization = true;
         $this->acme->processingPolls = 1;
@@ -224,10 +228,37 @@ final class CertificateTest extends ClientTestCase
         $client = $this->createClient();
         $order = $this->createReadyOrder($client);
 
-        $this->expectException(GenericYaacException::class);
-        $this->expectExceptionMessage('Could not obtain certificate');
+        try {
+            $client->getCertificate($order, 5, 0);
+            self::fail('Expected an OrderFailedException');
+        } catch (OrderFailedException $exception) {
+            self::assertSame(
+                'Could not obtain certificate, order ' . $order->getURL() . ' is invalid: '
+                . 'urn:ietf:params:acme:error:serverInternal (Error finalizing order)',
+                $exception->getMessage()
+            );
+            self::assertSame('urn:ietf:params:acme:error:serverInternal', $exception->getType());
+            self::assertSame($order->getURL(), $exception->getOrderUrl());
+            self::assertSame('invalid', $exception->getOrderData()['status']);
+        }
 
+        // 1x processing, 1x invalid, which is final
+        self::assertCount(2, $this->acme->signedRequestsTo($order->getURL()));
+    }
+
+    public function testAsyncFinalizationRespectsRetryAfterOfEveryPoll(): void
+    {
+        $this->acme->asyncFinalization = true;
+        $this->acme->processingPolls = 1;
+        $this->acme->retryAfter = '1';
+        $client = $this->createClient();
+        $order = $this->createReadyOrder($client);
+
+        $start = microtime(true);
         $client->getCertificate($order, 3, 0);
+
+        // after the finalize response and after the "processing" poll
+        self::assertGreaterThanOrEqual(2.0, microtime(true) - $start);
     }
 
     #[DataProvider('ignoredRetryAfterProvider')]
@@ -255,18 +286,29 @@ final class CertificateTest extends ClientTestCase
         ];
     }
 
-    public function testAsyncFinalizationRespectsRetryAfter(): void
+    #[DataProvider('retryAfterProvider')]
+    public function testAsyncFinalizationRespectsRetryAfter(string $retryAfter, int $respectBelowSeconds): void
     {
         $this->acme->asyncFinalization = true;
         $this->acme->processingPolls = 0;
-        $this->acme->retryAfter = '1';
+        $this->acme->retryAfter = $retryAfter;
         $client = $this->createClient();
         $order = $this->createReadyOrder($client);
 
         $start = microtime(true);
-        $client->getCertificate($order, 3, 0);
+        $client->getCertificate($order, 3, 0, $respectBelowSeconds);
 
         self::assertGreaterThanOrEqual(1.0, microtime(true) - $start);
+        self::assertLessThan(2.0, microtime(true) - $start);
+    }
+
+    public static function retryAfterProvider(): array
+    {
+        return [
+            'seconds' => ['1', 30],
+            // data providers run before the tests, so the date must be far enough in the future
+            'HTTP date, capped' => [gmdate('D, d M Y H:i:s \G\M\T', time() + 3600), 1],
+        ];
     }
 
     public function testFullHttpValidationFlow(): void

@@ -39,6 +39,10 @@ final class FakeAcmeServer implements ClientInterface
     public bool $includeTokenlessChallenge = true;
     /** number of authorization polls, after responding to a challenge, that still report "pending" */
     public int $authorizationPollsUntilValid = 0;
+    /** the authorization turns "invalid" instead of "valid", with an error on the challenge */
+    public bool $failValidation = false;
+    /** Retry-After header value sent with "pending" authorizations, none if null */
+    public ?string $authorizationRetryAfter = null;
     /** answer finalize with "processing" instead of directly issuing the certificate */
     public bool $asyncFinalization = false;
     /** number of order polls after an asynchronous finalization that still report "processing" */
@@ -360,6 +364,13 @@ final class FakeAcmeServer implements ClientInterface
         if ($resource['status'] === 'valid') {
             $resource['certificate'] = $order['certificate'];
         }
+        if ($resource['status'] === 'invalid') {
+            $resource['error'] = [
+                'type' => 'urn:ietf:params:acme:error:serverInternal',
+                'detail' => 'Error finalizing order',
+                'status' => 500,
+            ];
+        }
 
         return $resource;
     }
@@ -390,7 +401,7 @@ final class FakeAcmeServer implements ClientInterface
         $authorization = &$this->authorizations[$url];
         if ($authorization['status'] === 'pending' && $authorization['pollsUntilValid'] !== null) {
             if ($authorization['pollsUntilValid'] <= 0) {
-                $authorization['status'] = 'valid';
+                $authorization['status'] = $this->failValidation ? 'invalid' : 'valid';
             } else {
                 $authorization['pollsUntilValid']--;
             }
@@ -398,15 +409,28 @@ final class FakeAcmeServer implements ClientInterface
 
         $resource = $authorization;
         unset($resource['pollsUntilValid']);
-        if ($resource['status'] === 'valid') {
+        if ($resource['status'] !== 'pending') {
             foreach ($resource['challenges'] as &$challenge) {
                 if ($challenge['status'] === 'processing') {
-                    $challenge['status'] = 'valid';
+                    $challenge['status'] = $resource['status'];
+                    if ($resource['status'] === 'invalid') {
+                        $challenge['error'] = [
+                            'type' => 'urn:ietf:params:acme:error:unauthorized',
+                            'detail' => 'Invalid response from http://' . $resource['identifier']['value']
+                                . '/.well-known/acme-challenge/' . $challenge['token'] . ': 404',
+                            'status' => 403,
+                        ];
+                    }
                 }
             }
         }
 
-        return $this->acmeJson(200, $resource);
+        $headers = [];
+        if ($resource['status'] === 'pending' && $this->authorizationRetryAfter !== null) {
+            $headers['Retry-After'] = $this->authorizationRetryAfter;
+        }
+
+        return $this->acmeJson(200, $resource, $headers);
     }
 
     private function respondToChallenge(string $url): ResponseInterface
