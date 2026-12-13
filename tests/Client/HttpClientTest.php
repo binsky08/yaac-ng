@@ -11,6 +11,7 @@ use binsky\yaac\Tests\Support\TestClient;
 use GuzzleHttp\Client as GuzzleClient;
 use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\Response;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestFactoryInterface;
@@ -77,9 +78,7 @@ final class HttpClientTest extends ClientTestCase
         self::assertSame(count($this->acme->signedRequests), $streamFactory->created, 'Every JWS body is created by the stream factory');
     }
 
-    /**
-     * @dataProvider invalidHttpOptionProvider
-     */
+    #[DataProvider('invalidHttpOptionProvider')]
     public function testRejectsInvalidHttpOptions(string $option, string $interface): void
     {
         try {
@@ -111,9 +110,7 @@ final class HttpClientTest extends ClientTestCase
         self::assertArrayNotHasKey('stream_context', $default->getConfig());
     }
 
-    /**
-     * @dataProvider sourceIpProvider
-     */
+    #[DataProvider('sourceIpProvider')]
     public function testDefaultHttpClientBindsToTheSourceIp(string $sourceIp, string $bindTo): void
     {
         $default = $this->createClient(['source_ip' => $sourceIp])->defaultHttpClient();

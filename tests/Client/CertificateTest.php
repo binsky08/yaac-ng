@@ -12,6 +12,7 @@ use binsky\yaac\Tests\Support\Der;
 use binsky\yaac\Tests\Support\Fixtures;
 use binsky\yaac\Tests\Support\TestCa;
 use binsky\yaac\Tests\Support\TestClient;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Order finalization and certificate retrieval
@@ -47,9 +48,7 @@ final class CertificateTest extends ClientTestCase
         self::assertNotSame($first->getPrivateKey(), $second->getPrivateKey());
     }
 
-    /**
-     * @dataProvider suppliedKeyProvider
-     */
+    #[DataProvider('suppliedKeyProvider')]
     public function testIssuesCertificateForSuppliedKey(string $key): void
     {
         $client = $this->createClient();
@@ -71,9 +70,7 @@ final class CertificateTest extends ClientTestCase
         ];
     }
 
-    /**
-     * @dataProvider invalidKeyProvider
-     */
+    #[DataProvider('invalidKeyProvider')]
     public function testRejectsInvalidSuppliedKeysBeforeFinalizing(callable $key): void
     {
         $client = $this->createClient();
@@ -182,9 +179,7 @@ final class CertificateTest extends ClientTestCase
         $client->getCertificate($order, 3, 0);
     }
 
-    /**
-     * @dataProvider ignoredRetryAfterProvider
-     */
+    #[DataProvider('ignoredRetryAfterProvider')]
     public function testAsyncFinalizationDoesNotWaitForUnusableRetryAfter(string $retryAfter, int $respectBelowSeconds): void
     {
         $this->acme->asyncFinalization = true;

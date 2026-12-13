@@ -10,15 +10,14 @@ use binsky\yaac\Tests\Support\Fixtures;
 use binsky\yaac\Tests\Support\Jwk;
 use binsky\yaac\Tests\Support\TestClient;
 use LogicException;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Client construction: configuration validation, ACME directory selection, account key handling and registration
  */
 final class ConstructionTest extends ClientTestCase
 {
-    /**
-     * @dataProvider invalidConfigProvider
-     */
+    #[DataProvider('invalidConfigProvider')]
     public function testRejectsInvalidConfiguration(array $config, string $message): void
     {
         try {
@@ -50,9 +49,7 @@ final class ConstructionTest extends ClientTestCase
         ];
     }
 
-    /**
-     * @dataProvider directoryProvider
-     */
+    #[DataProvider('directoryProvider')]
     public function testSelectsAcmeDirectory(array $config, string $expectedDirectory): void
     {
         $this->acme->directoryUrl = $expectedDirectory;
@@ -132,9 +129,8 @@ final class ConstructionTest extends ClientTestCase
 
     /**
      * The storage location must stay stable, otherwise existing installations lose their account
-     *
-     * @dataProvider accountKeyPathProvider
      */
+    #[DataProvider('accountKeyPathProvider')]
     public function testStoresAccountKeyPerUser(array $config, string $expectedPath): void
     {
         $this->createClient($config);

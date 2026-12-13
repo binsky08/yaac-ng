@@ -4,5 +4,5 @@ index.php
 vendor
 .store
 composer.lock
-.phpunit.result.cache
+.phpunit.cache/
 .pebble/

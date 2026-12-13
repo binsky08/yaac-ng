@@ -11,6 +11,7 @@ use binsky\yaac\Tests\Support\Pebble\PebbleClient;
 use GuzzleHttp\Client as HttpClient;
 use GuzzleHttp\Exception\GuzzleException;
 use League\Flysystem\Filesystem;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -23,9 +24,8 @@ use PHPUnit\Framework\TestCase;
  * - PEBBLE_DIRECTORY_URL     e.g. https://localhost:14000/dir
  * - CHALLTESTSRV_URL         management API of pebble-challtestsrv, default http://localhost:8055
  * - CHALLTESTSRV_HTTP01      address of its HTTP-01 server, default 127.0.0.1:5002
- *
- * @group integration
  */
+#[Group('integration')]
 final class PebbleTest extends TestCase
 {
     private Filesystem $filesystem;

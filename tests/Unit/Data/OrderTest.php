@@ -3,6 +3,7 @@
 namespace binsky\yaac\Tests\Unit\Data;
 
 use binsky\yaac\Data\Order;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class OrderTest extends TestCase
@@ -37,9 +38,7 @@ final class OrderTest extends TestCase
         self::assertSame('https://acme.test/cert/1', $order->getCertificate());
     }
 
-    /**
-     * @dataProvider expiryProvider
-     */
+    #[DataProvider('expiryProvider')]
     public function testParsesExpiry(string $expires, int $expectedTimestamp): void
     {
         $order = new Order([], 'https://acme.test/o/1', 'pending', $expires, [], [], 'f');

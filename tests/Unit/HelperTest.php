@@ -7,13 +7,12 @@ use binsky\yaac\Helper;
 use binsky\yaac\Tests\Support\Der;
 use binsky\yaac\Tests\Support\Fixtures;
 use binsky\yaac\Tests\Support\TestCa;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class HelperTest extends TestCase
 {
-    /**
-     * @dataProvider safeStringProvider
-     */
+    #[DataProvider('safeStringProvider')]
     public function testToSafeStringIsUnpaddedBase64Url(string $input, string $expected): void
     {
         self::assertSame($expected, Helper::toSafeString($input));
@@ -170,9 +169,7 @@ final class HelperTest extends TestCase
         self::assertSame("$intermediate\n$root", $rest);
     }
 
-    /**
-     * @dataProvider invalidChainProvider
-     */
+    #[DataProvider('invalidChainProvider')]
     public function testSplitCertificateRejectsIncompleteChains(string $chain): void
     {
         $this->expectException(CertificateParsingException::class);

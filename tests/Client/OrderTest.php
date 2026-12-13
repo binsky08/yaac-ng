@@ -8,6 +8,7 @@ use binsky\yaac\Exceptions\AcmeException;
 use binsky\yaac\Tests\Support\ClientTestCase;
 use binsky\yaac\Tests\Support\FakeAcmeServer;
 use binsky\yaac\Tests\Support\Fixtures;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Orders, authorizations and challenge validation
@@ -180,9 +181,7 @@ final class OrderTest extends ClientTestCase
         self::assertCount(3, $authorization->getChallenges());
     }
 
-    /**
-     * @dataProvider challengeTypeProvider
-     */
+    #[DataProvider('challengeTypeProvider')]
     public function testValidateRespondsToChallengeAndReturnsTrueOnceValid(string $type): void
     {
         $client = $this->createClient();
