@@ -228,7 +228,7 @@ class Client
 
         $url = $this->getUrl(self::DIRECTORY_NEW_ORDER);
 
-        // keep the domains in the order given by the caller, the first one is used as CSR common name
+        // keep the domains in the order given by the caller, the first one (up to 64 characters) is used as CSR common name
         return $this->orderFromRequest(
             $url,
             $this->signPayloadKid(

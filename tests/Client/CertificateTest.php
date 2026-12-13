@@ -7,6 +7,7 @@ use binsky\yaac\Data\Order;
 use binsky\yaac\Exceptions\AcmeException;
 use binsky\yaac\Exceptions\GenericYaacException;
 use binsky\yaac\Exceptions\OpensslKeyParsingException;
+use binsky\yaac\Helper;
 use binsky\yaac\Tests\Support\ClientTestCase;
 use binsky\yaac\Tests\Support\Der;
 use binsky\yaac\Tests\Support\Fixtures;
@@ -36,6 +37,18 @@ final class CertificateTest extends ClientTestCase
             $certificate->getPrivateKey(),
             'The certificate key must never be the account key'
         );
+    }
+
+    public function testIssuesCertificateWhenTheFirstDomainIsTooLongForTheCommonName(): void
+    {
+        $domains = [str_repeat('a', 53) . '.example.org', 'example.org'];
+        $client = $this->createClient();
+        $order = $this->createReadyOrder($client, $domains);
+
+        $leaf = $client->getCertificate($order)->getCertificate(false);
+
+        self::assertSame($domains, Der::subjectAltDnsNames(Helper::toDer($leaf)));
+        self::assertSame('example.org', openssl_x509_parse($leaf)['subject']['CN']);
     }
 
     public function testEveryCertificateGetsANewKey(): void

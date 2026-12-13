@@ -16,6 +16,11 @@ use OpenSSLAsymmetricKey;
 class Helper
 {
     /**
+     * Maximum length of the subject common name (RFC 5280, ub-common-name)
+     */
+    const COMMON_NAME_MAX_LENGTH = 64;
+
+    /**
      * Formatter
      * @param $pem
      * @return false|string
@@ -69,6 +74,9 @@ class Helper
     /**
      * Get a new CSR
      *
+     * All domains are added as subjectAltName. The first domain that fits into the common name (up to 64 characters)
+     * becomes the common name, if none fits the subject stays without common name.
+     *
      * @param array $domains
      * @param       $key
      *
@@ -77,7 +85,14 @@ class Helper
      */
     public static function getCsr(array $domains, $key): string
     {
-        $primaryDomain = current(($domains));
+        $subject = ['countryName' => 'NL'];
+        foreach ($domains as $domain) {
+            if (strlen($domain) <= self::COMMON_NAME_MAX_LENGTH) {
+                $subject['commonName'] = $domain;
+                break;
+            }
+        }
+
         $config = [
             '[req]',
             'distinguished_name=req_distinguished_name',
@@ -92,10 +107,7 @@ class Helper
 
         $fn = tempnam(sys_get_temp_dir(), md5(microtime(true)));
         file_put_contents($fn, implode("\n", $config));
-        $csr = openssl_csr_new([
-            'countryName' => 'NL',
-            'commonName' => $primaryDomain,
-        ], $key, [
+        $csr = openssl_csr_new($subject, $key, [
             'config' => $fn,
             'req_extensions' => 'SAN',
             'digest_alg' => 'sha512',

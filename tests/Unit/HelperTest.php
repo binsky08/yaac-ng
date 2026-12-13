@@ -75,6 +75,38 @@ final class HelperTest extends TestCase
         self::assertSame($domains, Der::subjectAltDnsNames(Helper::toDer($csr)));
     }
 
+    public function testGetCsrAcceptsCommonNameOfMaximumLength(): void
+    {
+        $domain = str_repeat('a', 52) . '.example.org';
+        self::assertSame(64, strlen($domain));
+
+        $csr = Helper::getCsr([$domain], Fixtures::rsaKey());
+
+        self::assertSame($domain, openssl_csr_get_subject($csr)['CN']);
+    }
+
+    public function testGetCsrUsesFirstDomainThatFitsIntoTheCommonName(): void
+    {
+        $tooLong = str_repeat('a', 53) . '.example.org';
+        self::assertSame(65, strlen($tooLong));
+        $domains = [$tooLong, 'example.org', 'www.example.org'];
+
+        $csr = Helper::getCsr($domains, Fixtures::rsaKey());
+
+        self::assertSame(['C' => 'NL', 'CN' => 'example.org'], openssl_csr_get_subject($csr));
+        self::assertSame($domains, Der::subjectAltDnsNames(Helper::toDer($csr)), 'Long domains must stay in the SANs');
+    }
+
+    public function testGetCsrOmitsCommonNameWhenNoDomainFits(): void
+    {
+        $domains = [str_repeat('a', 53) . '.example.org', str_repeat('b', 60) . '.example.org'];
+
+        $csr = Helper::getCsr($domains, Fixtures::rsaKey());
+
+        self::assertSame(['C' => 'NL'], openssl_csr_get_subject($csr));
+        self::assertSame($domains, Der::subjectAltDnsNames(Helper::toDer($csr)));
+    }
+
     public function testGetCsrIsBoundToTheGivenKey(): void
     {
         $key = Fixtures::rsaKey();
