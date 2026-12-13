@@ -4,11 +4,15 @@ namespace binsky\yaac\Tests\Integration;
 
 use binsky\yaac\Client;
 use binsky\yaac\Data\Certificate;
+use binsky\yaac\Data\Order;
 use binsky\yaac\Exceptions\AcmeException;
 use binsky\yaac\Exceptions\ChallengeFailedException;
 use binsky\yaac\Tests\Support\Fixtures;
 use binsky\yaac\Tests\Support\Pebble\ChallTestSrv;
 use binsky\yaac\Tests\Support\Pebble\PebbleClient;
+use binsky\yaac\Tests\Support\RecordingHttpClient;
+use DateTime;
+use DateTimeZone;
 use GuzzleHttp\Client as HttpClient;
 use GuzzleHttp\Exception\GuzzleException;
 use League\Flysystem\Filesystem;
@@ -140,6 +144,40 @@ final class PebbleTest extends TestCase
         }
     }
 
+    /**
+     * Pebble answers the finalization with "processing" and a Retry-After header (5 seconds in its test configuration),
+     * randomly as seconds or as HTTP date
+     */
+    public function testFinalizationWaitsAsLongAsRetryAfterAsks(): void
+    {
+        $http = new RecordingHttpClient(new HttpClient(['verify' => false]));
+        $client = $this->createClient(['http_client' => $http]);
+        $order = $this->createValidatedOrder($client);
+
+        $client->getCertificate($order, delay: 0);
+
+        [$finalize, $wait] = $this->waitAfterFinalization($http, $order);
+        $expected = $this->retryAfterSeconds($finalize);
+        self::assertGreaterThan(1, $expected, 'Pebble must ask to wait, check its retryAfter configuration');
+        // an HTTP date has no fractions of seconds, so the client may wait up to one second less
+        self::assertGreaterThanOrEqual($expected - 1, $wait);
+        self::assertLessThan($expected + 2, $wait);
+    }
+
+    public function testFinalizationWaitsAtMostTheGivenMaximum(): void
+    {
+        $http = new RecordingHttpClient(new HttpClient(['verify' => false]));
+        $client = $this->createClient(['http_client' => $http]);
+        $order = $this->createValidatedOrder($client);
+
+        $client->getCertificate($order, delay: 0, respectRetryAfterBelowNSeconds: 1);
+
+        [$finalize, $wait] = $this->waitAfterFinalization($http, $order);
+        self::assertGreaterThan(1, $this->retryAfterSeconds($finalize));
+        self::assertGreaterThanOrEqual(1.0, $wait);
+        self::assertLessThan(2.5, $wait);
+    }
+
     public function testRejectedIdentifiersRaiseAcmeErrors(): void
     {
         $client = $this->createClient();
@@ -157,14 +195,63 @@ final class PebbleTest extends TestCase
         }
     }
 
-    private function createClient(): PebbleClient
+    private function createClient(array $config = []): PebbleClient
     {
-        return new PebbleClient([
-            'username' => 'integration@yaac-ng.test',
-            'fs' => $this->filesystem,
-            'baseUriOverride' => $this->directoryUrl,
-            'key_length' => 2048,
-        ], getenv('CHALLTESTSRV_HTTP01') ?: '127.0.0.1:5002');
+        return new PebbleClient($config + [
+                'username' => 'integration@yaac-ng.test',
+                'fs' => $this->filesystem,
+                'baseUriOverride' => $this->directoryUrl,
+                'key_length' => 2048,
+            ], getenv('CHALLTESTSRV_HTTP01') ?: '127.0.0.1:5002');
+    }
+
+    /**
+     * Creates an order for a random domain and validates it via HTTP-01
+     */
+    private function createValidatedOrder(PebbleClient $client): Order
+    {
+        $order = $client->createOrder([$this->randomDomain()]);
+        foreach ($client->authorize($order) as $authorization) {
+            $file = $authorization->getFile();
+            $this->challTestSrv->addHttp01($file->getFilename(), $file->getContents());
+            self::assertTrue($client->validate($authorization->getHttpChallenge()));
+        }
+
+        return $order;
+    }
+
+    /**
+     * @return array{0: array, 1: float} the recorded finalize exchange and the seconds until the order was polled
+     */
+    private function waitAfterFinalization(RecordingHttpClient $http, Order $order): array
+    {
+        $finalize = $http->exchangesWith('POST', $order->getFinalizeURL());
+        self::assertCount(1, $finalize);
+        self::assertSame('processing', json_decode((string)$finalize[0]['response']->getBody(), true)['status']);
+
+        $polls = array_filter(
+            $http->exchangesWith('POST', $order->getURL()),
+            static fn(array $exchange) => $exchange['sentAt'] > $finalize[0]['receivedAt']
+        );
+        self::assertNotEmpty($polls, 'The order must be polled after the finalization');
+
+        return [$finalize[0], reset($polls)['sentAt'] - $finalize[0]['receivedAt']];
+    }
+
+    /**
+     * Seconds the Retry-After header of a recorded exchange asks to wait, in either of the formats Pebble sends
+     */
+    private function retryAfterSeconds(array $exchange): int
+    {
+        $retryAfter = $exchange['response']->getHeaderLine('Retry-After');
+        if (preg_match('/^\d+$/', $retryAfter)) {
+            return (int)$retryAfter;
+        }
+
+        $date = DateTime::createFromFormat('D, d M Y H:i:s \G\M\T', $retryAfter, new DateTimeZone('UTC'));
+        self::assertNotFalse($date, "Unexpected Retry-After header '$retryAfter'");
+
+        return $date->getTimestamp() - (int)floor($exchange['receivedAt']);
     }
 
     private function randomDomain(): string
