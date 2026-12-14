@@ -104,9 +104,7 @@ final class StagingTest
         $this->check(count($authorizations) === count($this->domains), 'one authorization per domain');
 
         try {
-            foreach ($authorizations as $authorization) {
-                $this->prove($authorization);
-            }
+            $this->prove($authorizations);
             $this->check($this->step('Check the order is ready', fn() => $this->client->isReady($order)), 'the order is ready');
 
             $key = $this->ecdsa ? $this->ecdsaKey() : null;
@@ -126,61 +124,108 @@ final class StagingTest
         $this->info(sprintf('All checks passed in %.1f s', microtime(true) - $this->start));
     }
 
-    private function prove(Authorization $authorization): void
+    /**
+     * Publishes all challenges first, then self-tests and validates them, so DNS only has to propagate once
+     *
+     * @param Authorization[] $authorizations
+     */
+    private function prove(array $authorizations): void
     {
-        $domain = $authorization->getDomain();
-        if ($this->challenge === Client::VALIDATION_HTTP) {
-            $file = $authorization->getFile();
-            $challenge = $authorization->getHttpChallenge();
-            if ($file === null || $challenge === null) {
-                throw new RuntimeException("$domain offers no HTTP-01 challenge, wildcard domains need --challenge=dns");
+        $pending = [];
+        foreach ($authorizations as $authorization) {
+            $domain = $authorization->getDomain();
+            $challenge = $this->challenge === Client::VALIDATION_HTTP
+                ? $authorization->getHttpChallenge()
+                : $authorization->getDnsChallenge();
+            if ($challenge === null) {
+                throw new RuntimeException(
+                    "$domain offers no {$this->challenge} challenge" . ($this->challenge === Client::VALIDATION_HTTP
+                        ? ', wildcard domains need --challenge=dns' : '')
+                );
             }
-            $this->publishFile($domain, $file->getFilename(), $file->getContents());
-        } else {
-            $record = $authorization->getTxtRecord();
-            $challenge = $authorization->getDnsChallenge();
-            if ($record === null || $challenge === null) {
-                throw new RuntimeException("$domain offers no DNS-01 challenge");
+            // Let's Encrypt reuses recent validations of the account, these need nothing to be published
+            if ($challenge->getStatus() === 'valid') {
+                $this->info("$domain is already validated");
+                continue;
             }
-            $this->ask(sprintf(
-                "Create the TXT record\n    %s\n  with the value\n    %s",
-                $record->getName(),
-                $record->getValue()
-            ));
+            $pending[] = [$authorization, $challenge];
+        }
+        if ($pending === []) {
+            return;
         }
 
-        $reachable = $this->step(
-            "Self-test $domain",
-            fn() => $this->client->selfTest($authorization, $this->challenge, 10)
-        );
-        $this->check($reachable, "the challenge of $domain is reachable");
+        $this->publish(array_column($pending, 0));
+
+        foreach ($pending as [$authorization]) {
+            $domain = $authorization->getDomain();
+            while (!$this->step("Self-test $domain", fn() => $this->client->selfTest($authorization, $this->challenge, 10))) {
+                $this->retryOrAbort(
+                    "The challenge of $domain is not reachable yet."
+                    . ($this->challenge === Client::VALIDATION_DNS
+                        ? ' If the record is correct, a DNS resolver may still cache its absence, up to the negative'
+                        . ' caching time of the SOA of the zone.'
+                        : '')
+                );
+            }
+            $this->check(true, "the challenge of $domain is reachable");
+        }
+
         if ($this->challenge === Client::VALIDATION_DNS) {
             $this->info('Waiting 30 s for the DNS to propagate to all of Let\'s Encrypt\'s validation perspectives');
             sleep(30);
         }
 
-        try {
-            $valid = $this->step("Validate $domain", fn() => $this->client->validate($challenge));
-        } catch (ChallengeFailedException $exception) {
-            $this->info('Validation record: ' . json_encode($exception->getAuthorizationData()['challenges'] ?? [], JSON_UNESCAPED_SLASHES));
-            throw $exception;
+        foreach ($pending as [$authorization, $challenge]) {
+            $domain = $authorization->getDomain();
+            try {
+                $valid = $this->step("Validate $domain", fn() => $this->client->validate($challenge));
+            } catch (ChallengeFailedException $exception) {
+                $this->info('Challenges: ' . json_encode($exception->getAuthorizationData()['challenges'] ?? [], JSON_UNESCAPED_SLASHES));
+                throw $exception;
+            }
+            $this->check($valid, "$domain is validated");
         }
-        $this->check($valid, "$domain is validated");
     }
 
-    private function publishFile(string $domain, string $filename, string $contents): void
+    /**
+     * Writes the HTTP-01 files into the web root, or asks to publish all files or TXT records at once
+     *
+     * @param Authorization[] $authorizations
+     */
+    private function publish(array $authorizations): void
     {
-        if ($this->webRoot === null) {
-            $this->ask(sprintf(
-                "Serve\n    http://%s/.well-known/acme-challenge/%s\n  with the content\n    %s",
-                $domain,
-                $filename,
-                $contents
-            ));
-
+        $instructions = [];
+        foreach ($authorizations as $authorization) {
+            $file = $authorization->getFile();
+            $record = $authorization->getTxtRecord();
+            if ($this->challenge === Client::VALIDATION_HTTP && $file !== null) {
+                if ($this->webRoot !== null) {
+                    $this->writeFile($file->getFilename(), $file->getContents());
+                    continue;
+                }
+                $instructions[] = sprintf(
+                    "http://%s/.well-known/acme-challenge/%s\n      with the content %s",
+                    $authorization->getDomain(),
+                    $file->getFilename(),
+                    $file->getContents()
+                );
+            } elseif ($record !== null) {
+                $instructions[] = sprintf("%s\n      with the value %s", $record->getName(), $record->getValue());
+            }
+        }
+        if ($instructions === []) {
             return;
         }
 
+        $what = $this->challenge === Client::VALIDATION_HTTP ? 'Serve' : 'Create the TXT records';
+        $note = $this->challenge === Client::VALIDATION_DNS && count($instructions) > 1
+            ? "\n  Records with the same name are separate TXT records, both values must be present."
+            : '';
+        $this->ask("$what\n    " . implode("\n    ", $instructions) . $note);
+    }
+
+    private function writeFile(string $filename, string $contents): void
+    {
         $directory = $this->webRoot . '/.well-known/acme-challenge';
         if (!is_dir($directory) && !mkdir($directory, 0755, true)) {
             throw new RuntimeException("Could not create $directory");
@@ -320,6 +365,19 @@ final class StagingTest
         echo "\n  $instruction\n  Press Enter when done ";
         fgets(STDIN);
         echo "\n";
+    }
+
+    /**
+     * Offers to retry a failed step, the order stays pending meanwhile
+     */
+    private function retryOrAbort(string $problem): void
+    {
+        echo "\n  $problem\n  Press Enter to test again, or type q and Enter to abort ";
+        $answer = fgets(STDIN);
+        echo "\n";
+        if ($answer === false || trim($answer) === 'q') {
+            throw new RuntimeException('Aborted: ' . $problem);
+        }
     }
 }
 
