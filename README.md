@@ -58,7 +58,9 @@ Typical usage of the `Client` stays the same, but check the following breaking c
   `$httpClient` property is typed accordingly. The ACME client has no `base_uri` anymore, all requests use absolute
   URLs. Instead of overriding these methods to customize the HTTP clients, pass the new `http_client`,
   `self_test_http_client`, `request_factory` and `stream_factory` options. `getUrl()` is public now, so a subclass
-  that overrides it must declare it `public` as well.
+  that overrides it must declare it `public` as well. Signed requests are sent through the new `signedRequest()`,
+  which signs the payload itself, so `orderFromRequest()` now expects the unsigned payload (`null` for POST-as-GET)
+  instead of the result of `signPayloadKid()`.
 - **The HTTP self-test is stricter:** the challenge file must be served with status `200`, and up to 10 redirects
   are followed by the library itself (previously Guzzle's default of 5).
 - **`source_ip` now takes effect.** v2 passed it as Guzzle 3 `curl.options`, which Guzzle 6 and newer silently
@@ -166,6 +168,9 @@ When the ACME server reports that a challenge or an order failed, a `ChallengeFa
 or an `OrderFailedException` (see [Get the certificate](#get-the-certificate)) is thrown.
 Like `AcmeException`, they extend `binsky\yaac\Exceptions\ProblemException`, which provides `getType()`,
 `getDetail()` and `getProblem()`.
+
+Requests the ACME server rejects because of their anti-replay nonce (`urn:ietf:params:acme:error:badNonce`) are
+retried with a fresh nonce up to 3 times (`Client::BAD_NONCE_RETRIES`), before the `AcmeException` is thrown.
 
 Network errors are thrown by the HTTP client as `Psr\Http\Client\ClientExceptionInterface`. Apart from a
 `LogicException` for an invalid configuration and an `InvalidArgumentException` for an invalid argument (e.g. an

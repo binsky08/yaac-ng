@@ -2,16 +2,21 @@
 
 namespace binsky\yaac\Tests\Client;
 
+use binsky\yaac\Client;
 use binsky\yaac\Exceptions\AcmeException;
 use binsky\yaac\Exceptions\GenericYaacException;
+use binsky\yaac\Tests\Support\AssertsBadNonceRetries;
 use binsky\yaac\Tests\Support\ClientTestCase;
 use binsky\yaac\Tests\Support\FakeAcmeServer;
+use binsky\yaac\Tests\Support\RecordingHttpClient;
 
 /**
  * Anti-replay nonces (RFC 8555, section 6.5): the fake server rejects every nonce that was not issued or already used
  */
 final class NonceTest extends ClientTestCase
 {
+    use AssertsBadNonceRetries;
+
     public function testUsesTheNonceOfThePreviousResponse(): void
     {
         $client = $this->createClient();
@@ -57,11 +62,78 @@ final class NonceTest extends ClientTestCase
         $this->createClient();
     }
 
+    public function testRetriesRequestsRejectedWithBadNonce(): void
+    {
+        $http = new RecordingHttpClient($this->acme);
+        $client = $this->createClient(['http_client' => $http]);
+        $newNonceRequests = $this->newNonceRequests();
+        $this->acme->rejectNonces = Client::BAD_NONCE_RETRIES;
+
+        $order = $client->createOrder(['example.org']);
+
+        self::assertSame(['example.org'], $order->getDomains());
+        self::assertSame(Client::BAD_NONCE_RETRIES + 1, $this->requestsTo(FakeAcmeServer::NEW_ORDER_URL));
+        self::assertSame($newNonceRequests, $this->newNonceRequests(), 'The nonce of the badNonce response is used');
+        self::assertCount(1, $this->acme->signedRequestsTo(FakeAcmeServer::NEW_ORDER_URL), 'Only one order is created');
+
+        $rejections = $http->badNonceRejections();
+        self::assertCount(Client::BAD_NONCE_RETRIES, $rejections);
+        foreach ($rejections as ['rejected' => $rejected, 'next' => $retry]) {
+            self::assertRetriedWithTheNonceOfTheRejection($rejected, $retry);
+        }
+    }
+
+    public function testRetriesAccountRequestsSignedWithTheAccountKey(): void
+    {
+        $this->acme->rejectNonces = 2;
+
+        $client = $this->createClient();
+
+        self::assertTrue($client->getAccount()->isValid());
+        // tosAgree: 2x rejected + 1x accepted, getAccount() in the constructor and above
+        self::assertSame(5, $this->requestsTo(FakeAcmeServer::NEW_ACCOUNT_URL));
+    }
+
+    public function testGivesUpAfterTooManyBadNonceErrors(): void
+    {
+        $client = $this->createClient();
+        $this->acme->rejectNonces = Client::BAD_NONCE_RETRIES + 1;
+
+        try {
+            $client->createOrder(['example.org']);
+            self::fail('Expected an AcmeException');
+        } catch (AcmeException $exception) {
+            self::assertSame(Client::ERROR_BAD_NONCE, $exception->getType());
+        }
+
+        self::assertSame(Client::BAD_NONCE_RETRIES + 1, $this->requestsTo(FakeAcmeServer::NEW_ORDER_URL));
+    }
+
+    public function testDoesNotRetryOtherErrors(): void
+    {
+        $this->acme->rejectedIdentifiers = ['forbidden.example'];
+        $client = $this->createClient();
+
+        try {
+            $client->createOrder(['forbidden.example']);
+            self::fail('Expected an AcmeException');
+        } catch (AcmeException $exception) {
+            self::assertSame('urn:ietf:params:acme:error:rejectedIdentifier', $exception->getType());
+        }
+
+        self::assertSame(1, $this->requestsTo(FakeAcmeServer::NEW_ORDER_URL));
+    }
+
     private function newNonceRequests(): int
+    {
+        return $this->requestsTo(FakeAcmeServer::NEW_NONCE_URL);
+    }
+
+    private function requestsTo(string $url): int
     {
         return count(array_filter(
             $this->acme->requests,
-            static fn($request) => (string)$request->getUri() === FakeAcmeServer::NEW_NONCE_URL
+            static fn($request) => (string)$request->getUri() === $url
         ));
     }
 }

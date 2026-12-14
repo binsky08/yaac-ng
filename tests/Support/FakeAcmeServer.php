@@ -61,6 +61,8 @@ final class FakeAcmeServer implements ClientInterface
     public bool $replayNonceInResponses = true;
     /** the newNonce resource sends a Replay-Nonce */
     public bool $replayNonceFromNewNonce = true;
+    /** number of the next signed requests rejected with badNonce, although their nonce is valid (like Pebble does) */
+    public int $rejectNonces = 0;
     /** @var string[] identifiers rejected by newOrder */
     public array $rejectedIdentifiers = [];
 
@@ -181,6 +183,12 @@ final class FakeAcmeServer implements ClientInterface
             $request->getHeaderLine('Content-Type'),
             'ACME requests must use the application/jose+json content type'
         );
+
+        if ($this->rejectNonces > 0) {
+            $this->rejectNonces--;
+
+            return $this->problem(400, 'badNonce', 'JWS has an invalid anti-replay nonce');
+        }
 
         if ($url === self::NEW_ACCOUNT_URL) {
             return $this->newAccount($request);

@@ -7,6 +7,7 @@ use binsky\yaac\Data\Certificate;
 use binsky\yaac\Data\Order;
 use binsky\yaac\Exceptions\AcmeException;
 use binsky\yaac\Exceptions\ChallengeFailedException;
+use binsky\yaac\Tests\Support\AssertsBadNonceRetries;
 use binsky\yaac\Tests\Support\Fixtures;
 use binsky\yaac\Tests\Support\Pebble\ChallTestSrv;
 use binsky\yaac\Tests\Support\Pebble\PebbleClient;
@@ -33,6 +34,8 @@ use PHPUnit\Framework\TestCase;
 #[Group('integration')]
 final class PebbleTest extends TestCase
 {
+    use AssertsBadNonceRetries;
+
     private Filesystem $filesystem;
     private ChallTestSrv $challTestSrv;
     private string $directoryUrl;
@@ -188,6 +191,31 @@ final class PebbleTest extends TestCase
         $signedRequests = array_filter($http->exchanges, static fn(array $exchange) => $exchange['request']->getMethod() === 'POST');
         self::assertGreaterThan(5, count($signedRequests));
         self::assertCount(1, $http->exchangesWith('HEAD', $client->getUrl(Client::DIRECTORY_NEW_NONCE)));
+    }
+
+    /**
+     * Pebble rejects 5% of all nonces with badNonce by default (PEBBLE_WFE_NONCEREJECT)
+     */
+    public function testRetriesRequestsRejectedWithBadNonce(): void
+    {
+        $http = new RecordingHttpClient(new HttpClient(['verify' => false]));
+        $client = $this->createClient(['http_client' => $http]);
+        $order = $client->createOrder([$this->randomDomain()]);
+
+        // fetch the order until Pebble rejected a nonce, which takes 20 attempts on average
+        for ($attempt = 0; $attempt < 500 && $http->badNonceRejections() === []; $attempt++) {
+            self::assertSame($order->getURL(), $client->getOrder($order->getURL())->getURL());
+        }
+
+        $rejections = $http->badNonceRejections();
+        self::assertNotEmpty($rejections, 'Pebble must reject nonces, is PEBBLE_WFE_NONCEREJECT=0 set?');
+        foreach ($rejections as ['rejected' => $rejected, 'next' => $retry]) {
+            self::assertRetriedWithTheNonceOfTheRejection($rejected, $retry);
+            // the retry may be rejected again by chance, then it is checked as the next rejection
+            if (!in_array($retry, array_column($rejections, 'rejected'), true)) {
+                self::assertSame(200, $retry['response']->getStatusCode(), 'Pebble must accept the nonce it offered');
+            }
+        }
     }
 
     public function testRejectedIdentifiersRaiseAcmeErrors(): void

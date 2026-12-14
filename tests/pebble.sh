@@ -20,9 +20,9 @@ DIRECTORY_URL="https://localhost:14000/dir"
 CHALLTESTSRV_URL="http://localhost:8055"
 
 # - validate immediately instead of sleeping up to 15 seconds
-# - no random badNonce errors (default: 5% of all requests, the client does not retry them)
 # - no reuse of valid authorizations, which would make the tests non-deterministic
-export PEBBLE_VA_NOSLEEP=1 PEBBLE_WFE_NONCEREJECT=0 PEBBLE_AUTHZREUSE=0
+# Pebble's default of rejecting 5% of all nonces with badNonce is kept, the client retries them.
+export PEBBLE_VA_NOSLEEP=1 PEBBLE_AUTHZREUSE=0
 
 # Pebble resolves all domains via challtestsrv, which answers with 127.0.0.1, where it also serves the HTTP-01 responses
 PEBBLE_ARGS=(-strict -dnsserver 127.0.0.1:8053)
@@ -36,7 +36,7 @@ start_docker() {
     docker run -d --rm --name yaac-challtestsrv --network host \
         "ghcr.io/letsencrypt/pebble-challtestsrv:$PEBBLE_VERSION" "${CHALLTESTSRV_ARGS[@]}" >/dev/null
     docker run -d --rm --name yaac-pebble --network host \
-        -e PEBBLE_VA_NOSLEEP -e PEBBLE_WFE_NONCEREJECT -e PEBBLE_AUTHZREUSE \
+        -e PEBBLE_VA_NOSLEEP -e PEBBLE_AUTHZREUSE \
         "ghcr.io/letsencrypt/pebble:$PEBBLE_VERSION" -config /test/config/pebble-config.json "${PEBBLE_ARGS[@]}" >/dev/null
 }
 
@@ -124,6 +124,11 @@ stop() {
 case "${1:-}" in
     start)
         stop
+        # otherwise the new servers fail to bind and the tests silently run against the old ones, with other settings
+        if curl -fsk -o /dev/null "$DIRECTORY_URL" || curl -s -o /dev/null "$CHALLTESTSRV_URL"; then
+            echo "Another server already answers at $DIRECTORY_URL or $CHALLTESTSRV_URL, stop it first" >&2
+            exit 1
+        fi
         mkdir -p "$WORKDIR"
         if use_docker; then start_docker; else start_binaries; fi
         wait_until_ready

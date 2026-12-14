@@ -77,6 +77,16 @@ class Client
     const RETRY_AFTER_MAX_SECONDS = 30;
 
     /**
+     * How often a request rejected because of its nonce is retried with a fresh nonce
+     */
+    const BAD_NONCE_RETRIES = 3;
+
+    /**
+     * ACME error type of a rejected nonce
+     */
+    const ERROR_BAD_NONCE = 'urn:ietf:params:acme:error:badNonce';
+
+    /**
      * Http validation
      */
     const VALIDATION_HTTP = 'http-01';
@@ -196,7 +206,7 @@ class Client
             ));
         }
 
-        return $this->orderFromRequest($url, $this->signPayloadKid(null, $url));
+        return $this->orderFromRequest($url, null);
     }
 
     /**
@@ -244,16 +254,7 @@ class Client
         $url = $this->getUrl(self::DIRECTORY_NEW_ORDER);
 
         // keep the domains in the order given by the caller, the first one (up to 64 characters) is used as CSR common name
-        return $this->orderFromRequest(
-            $url,
-            $this->signPayloadKid(
-                [
-                    'identifiers' => $identifiers,
-                ],
-                $url
-            ),
-            $domains
-        );
+        return $this->orderFromRequest($url, ['identifiers' => $identifiers], $domains);
     }
 
     /**
@@ -272,10 +273,7 @@ class Client
     {
         $authorizations = [];
         foreach ($order->getAuthorizationURLs() as $authorizationURL) {
-            $response = $this->request(
-                $authorizationURL,
-                $this->signPayloadKid(null, $authorizationURL)
-            );
+            $response = $this->signedRequest($authorizationURL, null);
             $data = json_decode((string)$response->getBody(), true);
             $authorization = new Authorization($data['identifier']['value'], $data['expires'], $this->getDigest());
 
@@ -339,16 +337,10 @@ class Client
     {
         // RFC 8555, section 7.5.1: an empty JSON object signals that the challenge is ready to be validated.
         // The "keyAuthorization" field of pre-RFC drafts is ignored by Boulder and rejected by Pebble.
-        $this->request(
-            $challenge->getUrl(),
-            $this->signPayloadKid(new \stdClass(), $challenge->getUrl())
-        );
+        $this->signedRequest($challenge->getUrl(), new \stdClass());
 
         do {
-            $response = $this->request(
-                $challenge->getAuthorizationURL(),
-                $this->signPayloadKid(null, $challenge->getAuthorizationURL())
-            );
+            $response = $this->signedRequest($challenge->getAuthorizationURL(), null);
             $data = json_decode((string)$response->getBody(), true);
             $status = $data['status'] ?? null;
 
@@ -413,13 +405,7 @@ class Client
         $csr = Helper::getCsr($order->getDomains(), $privateKey);
         $der = Helper::toDer($csr);
 
-        $response = $this->request(
-            $order->getFinalizeURL(),
-            $this->signPayloadKid(
-                ['csr' => Helper::toSafeString($der)],
-                $order->getFinalizeURL()
-            )
-        );
+        $response = $this->signedRequest($order->getFinalizeURL(), ['csr' => Helper::toSafeString($der)]);
 
         $data = json_decode((string)$response->getBody(), true);
 
@@ -498,7 +484,7 @@ class Client
 
             sleep($this->getRetryAfter($response, $maxRetryAfter) ?? $delay);
 
-            $response = $this->request($order->getURL(), $this->signPayloadKid(null, $order->getURL()));
+            $response = $this->signedRequest($order->getURL(), null);
             $data = json_decode((string)$response->getBody(), true);
             $data = is_array($data) ? $data : [];
         }
@@ -540,14 +526,10 @@ class Client
      */
     public function getAccount(): Account
     {
-        $response = $this->request(
+        $response = $this->signedRequest(
             $this->getUrl(self::DIRECTORY_NEW_ACCOUNT),
-            $this->signPayloadJWK(
-                [
-                    'onlyReturnExisting' => true,
-                ],
-                $this->getUrl(self::DIRECTORY_NEW_ACCOUNT)
-            )
+            ['onlyReturnExisting' => true],
+            true
         );
 
         $data = json_decode((string)$response->getBody(), true);
@@ -573,10 +555,7 @@ class Client
      */
     private function getCertificateChain(string $certificateUrl): string
     {
-        $certificateResponse = $this->request(
-            $certificateUrl,
-            $this->signPayloadKid(null, $certificateUrl)
-        );
+        $certificateResponse = $this->signedRequest($certificateUrl, null);
         // normalize line endings to LF and remove empty lines between the certificates
         $chain = str_replace(["\r\n", "\r"], "\n", (string)$certificateResponse->getBody());
         return preg_replace('/^[ \t]*\n+/m', '', $chain);
@@ -820,17 +799,15 @@ class Client
      */
     protected function tosAgree(): void
     {
-        $this->request(
+        $this->signedRequest(
             $this->getUrl(self::DIRECTORY_NEW_ACCOUNT),
-            $this->signPayloadJWK(
-                [
-                    'contact' => [
-                        'mailto:' . $this->getOption('username'),
-                    ],
-                    'termsOfServiceAgreed' => true,
+            [
+                'contact' => [
+                    'mailto:' . $this->getOption('username'),
                 ],
-                $this->getUrl(self::DIRECTORY_NEW_ACCOUNT)
-            )
+                'termsOfServiceAgreed' => true,
+            ],
+            true
         );
     }
 
@@ -911,6 +888,37 @@ class Client
     }
 
     /**
+     * Sign the payload and send it to the ACME API
+     *
+     * When the server rejects the nonce (badNonce), the request is signed again with the fresh nonce of the error
+     * response and retried, up to BAD_NONCE_RETRIES times (RFC 8555, section 6.5).
+     *
+     * @param string $url
+     * @param mixed $payload null for POST-as-GET
+     * @param bool $useJwk sign with the account key (jwk) instead of the account URL (kid), only for newAccount
+     * @return ResponseInterface
+     * @throws AcmeException
+     * @throws ClientExceptionInterface
+     * @throws FilesystemException
+     * @throws GenericYaacException
+     * @throws OpensslKeyParsingException
+     * @throws OpensslSignatureGenerationException
+     */
+    protected function signedRequest(string $url, mixed $payload, bool $useJwk = false): ResponseInterface
+    {
+        for ($retry = 0; ; $retry++) {
+            $jws = $useJwk ? $this->signPayloadJWK($payload, $url) : $this->signPayloadKid($payload, $url);
+            try {
+                return $this->request($url, $jws);
+            } catch (AcmeException $exception) {
+                if ($retry >= self::BAD_NONCE_RETRIES || $exception->getType() !== self::ERROR_BAD_NONCE) {
+                    throw $exception;
+                }
+            }
+        }
+    }
+
+    /**
      * Send a request to the ACME API, remembering the nonce of the response
      *
      * @throws AcmeException if the server responds with an error
@@ -934,16 +942,20 @@ class Client
      * Request an order resource and build an Order object from the response
      *
      * @param string $url the newOrder URL or the URL of an existing order (POST-as-GET)
-     * @param array $payload signed request payload
+     * @param array|null $payload payload to sign, null for POST-as-GET
      * @param array|null $domains domains of the order, taken from the response identifiers if omitted
      * @return Order
      * @throws AcmeException
      * @throws ClientExceptionInterface
+     * @throws FilesystemException
+     * @throws GenericYaacException
+     * @throws OpensslKeyParsingException
+     * @throws OpensslSignatureGenerationException
      * @throws \Exception when DateTime cannot be constructed in \binsky\yaac\Data\Order::__construct
      */
-    protected function orderFromRequest(string $url, array $payload, ?array $domains = null): Order
+    protected function orderFromRequest(string $url, ?array $payload, ?array $domains = null): Order
     {
-        $response = $this->request($url, $payload);
+        $response = $this->signedRequest($url, $payload);
         $data = json_decode((string)$response->getBody(), true);
 
         if ($domains === null) {
