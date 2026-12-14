@@ -2,6 +2,7 @@
 
 namespace binsky\yaac;
 
+use binsky\yaac\AccountKey\FilesystemAccountKey;
 use binsky\yaac\Data\Account;
 use binsky\yaac\Data\Authorization;
 use binsky\yaac\Data\Certificate;
@@ -28,7 +29,6 @@ use InvalidArgumentException;
 use League\Flysystem\Filesystem;
 use League\Flysystem\FilesystemException;
 use LogicException;
-use OpenSSLAsymmetricKey;
 use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestFactoryInterface;
@@ -140,14 +140,13 @@ class Client
      * The account, null until it was registered (or looked up) on first use
      */
     protected ?Account $account = null;
-    protected OpenSSLAsymmetricKey $accountKey;
+    protected FilesystemAccountKey $accountKey;
     protected Filesystem $filesystem;
     /**
      * The ACME directory, null until it was fetched on first use
      */
     protected ?array $directories = null;
     protected array $header = [];
-    protected string $digest;
     protected ClientInterface $httpClient;
     protected ClientInterface $selfTestClient;
     protected ClientInterface $selfTestDNSClient;
@@ -217,6 +216,13 @@ class Client
         if ($this->getOption('baseUriOverride', false) && $this->getOption('mode', false)) {
             throw new \LogicException('Both baseUri and mode cannot be supplied simultaneously.');
         }
+
+        $this->accountKey = new FilesystemAccountKey(
+            $this->filesystem,
+            $this->getOption('username'),
+            $this->getOption('basePath', 'le'),
+            $this->getOption('key_length', 4096)
+        );
     }
 
     /**
@@ -313,7 +319,7 @@ class Client
         foreach ($order->getAuthorizationURLs() as $authorizationURL) {
             $response = $this->signedRequest($authorizationURL, null);
             $data = json_decode((string)$response->getBody(), true);
-            $authorization = new Authorization($data['identifier']['value'], $data['expires'], $this->getDigest());
+            $authorization = new Authorization($data['identifier']['value'], $data['expires'], $this->accountKey->getDigest());
 
             foreach ($data['challenges'] as $challengeData) {
                 // challenges without a token (e.g. dns-persist-01) are not supported, skip them
@@ -867,31 +873,6 @@ class Client
     }
 
     /**
-     * Get a formatted path
-     *
-     * @param string|null $path
-     * @return string
-     */
-    protected function getPath(string|null $path = null): string
-    {
-        $userDirectory = preg_replace('/[^a-z0-9]+/', '-', strtolower($this->getOption('username')));
-
-        return $this->getOption(
-                'basePath',
-                'le'
-            ) . DIRECTORY_SEPARATOR . $userDirectory . ($path === null ? '' : DIRECTORY_SEPARATOR . $path);
-    }
-
-    /**
-     * Return the Flysystem filesystem
-     * @return Filesystem|null
-     */
-    protected function getFilesystem(): Filesystem|null
-    {
-        return $this->filesystem;
-    }
-
-    /**
      * Get a defined option
      *
      * @param      $key
@@ -906,21 +887,6 @@ class Client
         }
 
         return $default;
-    }
-
-    /**
-     * Get key fingerprint
-     *
-     * @return string
-     * @throws FilesystemException|OpensslKeyParsingException
-     */
-    protected function getDigest(): string
-    {
-        if (empty($this->digest)) {
-            $this->digest = Helper::toSafeString(hash('sha256', json_encode($this->getJWKHeader()), true));
-        }
-
-        return $this->digest;
     }
 
     /**
@@ -1082,44 +1048,6 @@ class Client
     }
 
     /**
-     * Get the account key, generating and storing a new one on first use if there is none yet
-     *
-     * @throws FilesystemException|OpensslKeyParsingException
-     */
-    protected function getAccountKey(): OpenSSLAsymmetricKey
-    {
-        if (!isset($this->accountKey)) {
-            $path = $this->getPath('account.pem');
-            if (!$this->getFilesystem()->has($path)) {
-                $this->getFilesystem()->write($path, Helper::getNewKey($this->getOption('key_length', 4096)));
-            }
-
-            $key = openssl_pkey_get_private($this->getFilesystem()->read($path));
-            if ($key === false) {
-                throw new OpensslKeyParsingException('Invalid account key at ' . $path);
-            }
-            $this->accountKey = $key;
-        }
-
-        return $this->accountKey;
-    }
-
-    /**
-     * Get the header
-     *
-     * @return array
-     * @throws FilesystemException|OpensslKeyParsingException
-     */
-    protected function getJWKHeader(): array
-    {
-        return [
-            'e' => Helper::toSafeString(Helper::getKeyDetails($this->getAccountKey())['rsa']['e']),
-            'kty' => 'RSA',
-            'n' => Helper::toSafeString(Helper::getKeyDetails($this->getAccountKey())['rsa']['n']),
-        ];
-    }
-
-    /**
      * Returns a nonce for the next signed request
      *
      * Uses the nonce of the last ACME response (RFC 8555, section 7.2) and only requests a new one from the newNonce
@@ -1161,7 +1089,7 @@ class Client
     {
         return [
             'alg' => 'RS256',
-            'jwk' => $this->getJWKHeader(),
+            'jwk' => $this->accountKey->getJWKHeader(),
             'nonce' => $this->getNonce(),
             'url' => $url
         ];
@@ -1200,7 +1128,7 @@ class Client
         $payload = Helper::toSafeString($payload);
         $protected = Helper::toSafeString(json_encode($this->getJWK($url)));
 
-        $result = openssl_sign($protected . '.' . $payload, $signature, $this->getAccountKey(), "SHA256");
+        $result = openssl_sign($protected . '.' . $payload, $signature, $this->accountKey->getAccountKey(), "SHA256");
 
         if ($result === false) {
             throw new OpensslSignatureGenerationException('Could not sign');
@@ -1228,7 +1156,7 @@ class Client
         $payload = Helper::toSafeString($payload);
         $protected = Helper::toSafeString(json_encode($this->getKID($url)));
 
-        $result = openssl_sign($protected . '.' . $payload, $signature, $this->getAccountKey(), "SHA256");
+        $result = openssl_sign($protected . '.' . $payload, $signature, $this->accountKey->getAccountKey(), "SHA256");
         if ($result === false) {
             throw new OpensslSignatureGenerationException('Could not sign');
         }
