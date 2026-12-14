@@ -774,13 +774,19 @@ class Client
      * @throws ClientExceptionInterface
      * @throws OpensslKeyParsingException
      * @throws OpensslSignatureGenerationException
+     * @throws CertificateParsingException
      */
     private function getCertificateChain(string $certificateUrl): string
     {
         $certificateResponse = $this->signedRequest($certificateUrl, null);
         // normalize line endings to LF and remove empty lines between the certificates
         $chain = str_replace(["\r\n", "\r"], "\n", (string)$certificateResponse->getBody());
-        return preg_replace('/^[ \t]*\n+/m', '', $chain);
+        $chain = preg_replace('/^[ \t]*\n+/m', '', $chain);
+        if ($chain === null) {
+            throw new CertificateParsingException('Could not parse the certificate chain received from ' . $certificateUrl);
+        }
+
+        return $chain;
     }
 
     /**

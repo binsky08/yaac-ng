@@ -3,7 +3,9 @@
 namespace binsky\yaac\Tests\Unit;
 
 use binsky\yaac\Exceptions\CertificateParsingException;
+use binsky\yaac\Exceptions\CertificateSigningRequestException;
 use binsky\yaac\Exceptions\GenericYaacException;
+use binsky\yaac\Exceptions\OpensslKeyParsingException;
 use binsky\yaac\Helper;
 use binsky\yaac\Tests\Support\Der;
 use binsky\yaac\Tests\Support\Fixtures;
@@ -118,6 +120,51 @@ final class HelperTest extends TestCase
     public function testGetNewKeyCreatesDistinctKeys(): void
     {
         self::assertNotSame(Helper::getNewKey(2048), Helper::getNewKey(2048));
+    }
+
+    public function testGetNewKeyRejectsTooShortKeys(): void
+    {
+        $this->expectException(OpensslKeyParsingException::class);
+        $this->expectExceptionMessage('Could not generate an RSA key of 128 bits');
+
+        @Helper::getNewKey(128);
+    }
+
+    public function testGetCsrRejectsAnInvalidKey(): void
+    {
+        $this->expectException(CertificateSigningRequestException::class);
+        $this->expectExceptionMessage('Could not create a CSR');
+
+        @Helper::getCsr(['example.org'], 'not a key');
+    }
+
+    public function testGetCsrRemovesItsTemporaryFileWhenOpensslThrows(): void
+    {
+        $temporaryFiles = glob(sys_get_temp_dir() . '/yaac-csr*');
+
+        $thrown = null;
+        try {
+            Helper::getCsr(['example.org'], []);
+        } catch (\Throwable $thrown) {
+        }
+
+        self::assertInstanceOf(\ValueError::class, $thrown, 'openssl_csr_new() throws for a malformed key array');
+        self::assertSame($temporaryFiles, glob(sys_get_temp_dir() . '/yaac-csr*'), 'The OpenSSL config must be removed');
+    }
+
+    public function testSplitChainFailsCleanlyWhenPcreFails(): void
+    {
+        $chain = TestCa::certificate();
+        $limit = ini_set('pcre.backtrack_limit', '1');
+
+        try {
+            $this->expectException(CertificateParsingException::class);
+            $this->expectExceptionMessage('Could not parse certificate string');
+
+            Helper::splitChain($chain);
+        } finally {
+            ini_set('pcre.backtrack_limit', (string)$limit);
+        }
     }
 
     public function testGetCsrUsesFirstDomainAsCommonNameAndAllDomainsAsSubjectAltNames(): void

@@ -9,6 +9,7 @@ use binsky\yaac\Exceptions\OpensslKeyParsingException;
 use DateTime;
 use JsonException;
 use OpenSSLAsymmetricKey;
+use OpenSSLCertificateSigningRequest;
 
 /**
  * Class Helper
@@ -30,7 +31,7 @@ class Helper
      */
     public static function toDer($pem): false|string
     {
-        $lines = preg_split('/\n|\r\n?/', $pem);
+        $lines = explode("\n", str_replace(["\r\n", "\r"], "\n", $pem));
         $lines = array_slice($lines, 1, -1);
 
         return base64_decode(implode('', $lines));
@@ -61,6 +62,7 @@ class Helper
      *
      * @param int $keyLength
      * @return string
+     * @throws OpensslKeyParsingException when OpenSSL cannot generate the key, e.g. because the length is too small
      */
     public static function getNewKey(int $keyLength): string
     {
@@ -68,7 +70,11 @@ class Helper
             'private_key_bits' => $keyLength,
             'private_key_type' => OPENSSL_KEYTYPE_RSA,
         ]);
-        openssl_pkey_export($key, $pem);
+        if ($key === false || !openssl_pkey_export($key, $pem)) {
+            throw new OpensslKeyParsingException(
+                sprintf('Could not generate an RSA key of %d bits', $keyLength) . self::getOpensslErrors()
+            );
+        }
 
         return $pem;
     }
@@ -108,21 +114,28 @@ class Helper
             }, $domains)),
         ];
 
-        $fn = tempnam(sys_get_temp_dir(), md5(microtime(true)));
-        file_put_contents($fn, implode("\n", $config));
-        $csr = openssl_csr_new($subject, $key, [
-            'config' => $fn,
-            'req_extensions' => 'SAN',
-            'digest_alg' => 'sha512',
-        ]);
-        unlink($fn);
+        // OpenSSL only takes the subjectAltName extension from a configuration file
+        $fn = tempnam(sys_get_temp_dir(), 'yaac-csr');
+        if ($fn === false || file_put_contents($fn, implode("\n", $config)) === false) {
+            throw new CertificateSigningRequestException('Could not write the OpenSSL configuration of the CSR');
+        }
+        try {
+            $csr = openssl_csr_new($subject, $key, [
+                'config' => $fn,
+                'req_extensions' => 'SAN',
+                'digest_alg' => 'sha512',
+            ]);
+        } finally {
+            unlink($fn);
+        }
 
-        if ($csr === false) {
-            throw new CertificateSigningRequestException('Could not create a CSR');
+        // true means the CSR was created, but could not be signed
+        if (!$csr instanceof OpenSSLCertificateSigningRequest) {
+            throw new CertificateSigningRequestException('Could not create a CSR' . self::getOpensslErrors());
         }
 
         if (!openssl_csr_export($csr, $result)) {
-            throw new CertificateSigningRequestException('CRS export failed');
+            throw new CertificateSigningRequestException('CSR export failed' . self::getOpensslErrors());
         }
 
         return trim($result);
@@ -222,7 +235,7 @@ class Helper
      * Accepts any number of certificates, separated by any amount of whitespace, with LF or CRLF line endings.
      *
      * @param string $chain
-     * @return string[] PEM certificates with LF line endings, the end-entity certificate first
+     * @return non-empty-list<string> PEM certificates with LF line endings, the end-entity certificate first
      * @throws CertificateParsingException if the chain contains no certificate or anything besides certificates
      */
     public static function splitChain(string $chain): array
@@ -230,8 +243,9 @@ class Helper
         $chain = str_replace(["\r\n", "\r"], "\n", $chain);
         $pattern = '/-----BEGIN CERTIFICATE-----\n.+?\n-----END CERTIFICATE-----/s';
 
-        preg_match_all($pattern, $chain, $certificates);
-        if (empty($certificates[0]) || trim(preg_replace($pattern, '', $chain)) !== '') {
+        // preg_* fail (false / null) e.g. when the backtrack limit is exceeded by a huge input
+        $remainder = preg_replace($pattern, '', $chain);
+        if (!preg_match_all($pattern, $chain, $certificates) || $remainder === null || trim($remainder) !== '') {
             throw new CertificateParsingException('Could not parse certificate string');
         }
 
@@ -256,5 +270,18 @@ class Helper
         }
 
         return [$domain, implode("\n", $certificates)];
+    }
+
+    /**
+     * The pending error messages of OpenSSL, as suffix for an exception message (empty if there are none)
+     */
+    private static function getOpensslErrors(): string
+    {
+        $errors = [];
+        while (($error = openssl_error_string()) !== false) {
+            $errors[] = $error;
+        }
+
+        return $errors === [] ? '' : ': ' . implode('; ', $errors);
     }
 }
