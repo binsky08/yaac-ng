@@ -7,6 +7,7 @@ use binsky\yaac\Exceptions\CertificateSigningRequestException;
 use binsky\yaac\Exceptions\GenericYaacException;
 use binsky\yaac\Exceptions\OpensslKeyParsingException;
 use DateTime;
+use JsonException;
 use OpenSSLAsymmetricKey;
 
 /**
@@ -140,6 +141,38 @@ class Helper
     }
 
     /**
+     * Parse a date sent by the ACME server (RFC 3339, e.g. "2030-01-01T12:00:00Z", also with fractions of seconds)
+     *
+     * @throws GenericYaacException when the date cannot be parsed
+     */
+    public static function parseDate(string $date): DateTime
+    {
+        // strtotime() alone would also accept "next week" or "a while ago"
+        $rfc3339 = '/^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/';
+        $timestamp = preg_match($rfc3339, $date) ? strtotime($date) : false;
+        if ($timestamp === false) {
+            throw new GenericYaacException(sprintf('Invalid date "%s" received from the ACME server', $date));
+        }
+
+        return (new DateTime())->setTimestamp($timestamp);
+    }
+
+    /**
+     * Encode a value as JSON
+     *
+     * @param int $flags json_encode() flags, JSON_THROW_ON_ERROR is always added
+     * @throws GenericYaacException when the value cannot be encoded, e.g. because of invalid UTF-8 in a domain
+     */
+    public static function jsonEncode(mixed $value, int $flags = 0): string
+    {
+        try {
+            return json_encode($value, $flags | JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new GenericYaacException('Could not encode the data as JSON: ' . $exception->getMessage(), 0, $exception);
+        }
+    }
+
+    /**
      * The JWK thumbprint (RFC 7638), base64url encoded, used in the key authorizations of the challenges
      *
      * Only the required members of the key type are hashed, in lexicographic order.
@@ -163,7 +196,7 @@ class Helper
             $members[$member] = $jwk[$member];
         }
 
-        return self::toSafeString(hash('sha256', json_encode($members, JSON_UNESCAPED_SLASHES), true));
+        return self::toSafeString(hash('sha256', self::jsonEncode($members, JSON_UNESCAPED_SLASHES), true));
     }
 
     /**

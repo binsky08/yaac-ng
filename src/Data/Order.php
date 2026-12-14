@@ -3,6 +3,8 @@
 
 namespace binsky\yaac\Data;
 
+use binsky\yaac\Exceptions\GenericYaacException;
+use binsky\yaac\Helper;
 use DateTime;
 
 class Order
@@ -19,7 +21,7 @@ class Order
      * @param array $authorizations
      * @param string $finalizeURL
      * @param string $certificate for asynchronous order support
-     * @throws \Exception when DateTime cannot be constructed
+     * @throws GenericYaacException when the expiry date cannot be parsed
      */
     public function __construct(
         protected array  $domains,
@@ -32,11 +34,7 @@ class Order
         protected string $certificate = '',
     )
     {
-        //Handle the microtime date format
-        if (str_contains($expiresAt, '.')) {
-            $expiresAt = substr($expiresAt, 0, strpos($expiresAt, '.')) . 'Z';
-        }
-        $this->expiresAt = (new DateTime())->setTimestamp(strtotime($expiresAt));
+        $this->expiresAt = Helper::parseDate($expiresAt);
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace binsky\yaac\Data;
 
 use binsky\yaac\Client;
+use binsky\yaac\Exceptions\GenericYaacException;
 use binsky\yaac\Helper;
 use DateTime;
 
@@ -20,11 +21,11 @@ class Authorization
      * @param string $domain
      * @param string $expires
      * @param string $digest
-     * @throws \Exception when DateTime cannot be constructed
+     * @throws GenericYaacException when the expiry date cannot be parsed
      */
     public function __construct(protected string $domain, string $expires, protected string $digest)
     {
-        $this->expires = (new DateTime())->setTimestamp(strtotime($expires));
+        $this->expires = Helper::parseDate($expires);
     }
 
     /**

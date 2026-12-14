@@ -79,6 +79,23 @@ final class HelperTest extends TestCase
         ];
     }
 
+    public function testJsonEncodeKeepsTheFlags(): void
+    {
+        self::assertSame('{"url":"https:\/\/acme.test"}', Helper::jsonEncode(['url' => 'https://acme.test']));
+        self::assertSame('{"url":"https://acme.test"}', Helper::jsonEncode(['url' => 'https://acme.test'], JSON_UNESCAPED_SLASHES));
+    }
+
+    public function testJsonEncodeRejectsInvalidUtf8(): void
+    {
+        try {
+            Helper::jsonEncode(['value' => "\xff.example.org"]);
+            self::fail('Expected a GenericYaacException');
+        } catch (GenericYaacException $exception) {
+            self::assertStringStartsWith('Could not encode the data as JSON: Malformed UTF-8', $exception->getMessage());
+            self::assertInstanceOf(\JsonException::class, $exception->getPrevious());
+        }
+    }
+
     public function testToSafeStringRoundTrips(): void
     {
         $data = random_bytes(257);

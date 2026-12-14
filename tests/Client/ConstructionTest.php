@@ -309,6 +309,17 @@ final class ConstructionTest extends ClientTestCase
         self::assertEqualsWithDelta(time(), $account->getCreatedAt()->getTimestamp(), 5);
     }
 
+    public function testGetAccountFallsBackToNowWithInvalidCreatedAt(): void
+    {
+        $this->acme->accountCreatedAt = 'a while ago';
+        $client = $this->createClient();
+
+        $account = $client->getAccount();
+
+        self::assertEqualsWithDelta(time(), $account->getCreatedAt()->getTimestamp(), 5);
+        self::assertTrue($account->isValid());
+    }
+
     public function testRequestsAfterRegistrationAreSignedWithKid(): void
     {
         $client = $this->createClient();

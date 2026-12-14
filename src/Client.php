@@ -22,7 +22,6 @@ use binsky\yaac\SelfTest\SelfTester;
 use binsky\yaac\SelfTest\SelfTestInterface;
 use Closure;
 use DateTime;
-use DateTimeInterface;
 use InvalidArgumentException;
 use League\Flysystem\Filesystem;
 use League\Flysystem\FilesystemException;
@@ -242,7 +241,7 @@ class Client
      * @throws ClientExceptionInterface
      * @throws OpensslKeyParsingException
      * @throws OpensslSignatureGenerationException
-     * @throws \Exception when DateTime cannot be constructed in \binsky\yaac\Data\Order::__construct
+     * @throws GenericYaacException also when the order contains an invalid date
      */
     public function getOrder(string $url): Order
     {
@@ -287,7 +286,7 @@ class Client
      * @throws ClientExceptionInterface
      * @throws OpensslKeyParsingException
      * @throws OpensslSignatureGenerationException
-     * @throws \Exception when DateTime cannot be constructed in \binsky\yaac\Data\Order::__construct
+     * @throws GenericYaacException also when the order contains an invalid date
      */
     public function createOrder(array $domains): Order
     {
@@ -316,7 +315,7 @@ class Client
      * @throws ClientExceptionInterface
      * @throws OpensslKeyParsingException
      * @throws OpensslSignatureGenerationException
-     * @throws \Exception when DateTime cannot be constructed in \binsky\yaac\Data\Authorization::__construct
+     * @throws GenericYaacException also when the authorization contains an invalid date
      */
     public function authorize(Order $order): array
     {
@@ -755,9 +754,12 @@ class Client
     {
         $data = json_decode((string)$response->getBody(), true);
 
-        // Use the current date and time if 'createdAt' is not set
-        $createdAt = $data['createdAt'] ?? (new DateTime())->format(DateTimeInterface::ATOM);
-        $date = (new DateTime())->setTimestamp(strtotime($createdAt));
+        // "createdAt" is not part of RFC 8555 and only informational, use the current time if it is missing or invalid
+        try {
+            $date = Helper::parseDate(is_string($data['createdAt'] ?? null) ? $data['createdAt'] : '');
+        } catch (GenericYaacException) {
+            $date = new DateTime();
+        }
 
         return new Account($date, ($data['status'] ?? null) === 'valid', $url);
     }
@@ -811,7 +813,7 @@ class Client
      * @throws GenericYaacException
      * @throws OpensslKeyParsingException
      * @throws OpensslSignatureGenerationException
-     * @throws \Exception when DateTime cannot be constructed in \binsky\yaac\Data\Order::__construct
+     * @throws GenericYaacException also when the order contains an invalid date
      */
     private function orderFromRequest(string $url, ?array $payload, ?array $domains = null): Order
     {

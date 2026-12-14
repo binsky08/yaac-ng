@@ -3,6 +3,7 @@
 namespace binsky\yaac\Tests\Unit\Data;
 
 use binsky\yaac\Data\Order;
+use binsky\yaac\Exceptions\GenericYaacException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -55,6 +56,28 @@ final class OrderTest extends TestCase
             'fractional seconds (Pebble / Boulder)' => ['2030-01-01T12:00:00.123456789Z', $timestamp],
             'microseconds' => ['2030-01-01T12:00:00.5Z', $timestamp],
             'offset' => ['2030-01-01T13:00:00+01:00', $timestamp],
+            'fractional seconds with offset' => ['2030-01-01T13:00:00.123456789+01:00', $timestamp],
+        ];
+    }
+
+    #[DataProvider('invalidExpiryProvider')]
+    public function testRejectsInvalidExpiry(string $expires): void
+    {
+        $this->expectException(GenericYaacException::class);
+        $this->expectExceptionMessage(sprintf('Invalid date "%s" received from the ACME server', $expires));
+
+        new Order([], 'https://acme.test/o/1', 'pending', $expires, [], [], 'f');
+    }
+
+    public static function invalidExpiryProvider(): array
+    {
+        return [
+            'garbage' => ['soon'],
+            'empty' => [''],
+            'impossible date' => ['2030-13-45T99:00:00Z'],
+            'relative date strtotime() accepts' => ['next week'],
+            'without time zone' => ['2030-01-01T12:00:00'],
+            'date only' => ['2030-01-01'],
         ];
     }
 }

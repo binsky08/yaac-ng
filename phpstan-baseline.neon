@@ -91,12 +91,6 @@ parameters:
 			path: src/Client.php
 
 		-
-			message: '#^Parameter \#1 \$timestamp of method DateTime\:\:setTimestamp\(\) expects int, int\|false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Data/Authorization.php
-
-		-
 			message: '#^Property binsky\\yaac\\Data\\Certificate\:\:\$certificate \(string\) does not accept string\|null\.$#'
 			identifier: assign.propertyType
 			count: 1
@@ -129,18 +123,6 @@ parameters:
 		-
 			message: '#^Method binsky\\yaac\\Data\\Order\:\:getIdentifiers\(\) return type has no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
-			count: 1
-			path: src/Data/Order.php
-
-		-
-			message: '#^Parameter \#1 \$timestamp of method DateTime\:\:setTimestamp\(\) expects int, int\|false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Data/Order.php
-
-		-
-			message: '#^Parameter \#3 \$length of function substr expects int\|null, int\<0, max\>\|false given\.$#'
-			identifier: argument.type
 			count: 1
 			path: src/Data/Order.php
 
@@ -271,12 +253,6 @@ parameters:
 			path: src/Helper.php
 
 		-
-			message: '#^Parameter \#2 \$data of function hash expects string, string\|false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Helper.php
-
-		-
 			message: '#^Method binsky\\yaac\\Internal\\AcmeTransport\:\:getDirectory\(\) return type has no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
@@ -346,18 +322,6 @@ parameters:
 			message: '#^Method binsky\\yaac\\Internal\\AcmeTransport\:\:signPayloadKid\(\) return type has no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
-			path: src/Internal/AcmeTransport.php
-
-		-
-			message: '#^Parameter \#1 \$content of method Psr\\Http\\Message\\StreamFactoryInterface\:\:createStream\(\) expects string, string\|false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Internal/AcmeTransport.php
-
-		-
-			message: '#^Parameter \#3 \$subject of function str_replace expects array\<string\>\|string, string\|false given\.$#'
-			identifier: argument.type
-			count: 2
 			path: src/Internal/AcmeTransport.php
 
 		-

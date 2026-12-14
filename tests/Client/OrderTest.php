@@ -7,6 +7,7 @@ use binsky\yaac\Data\Authorization;
 use binsky\yaac\Data\Order;
 use binsky\yaac\Exceptions\AcmeException;
 use binsky\yaac\Exceptions\ChallengeFailedException;
+use binsky\yaac\Exceptions\GenericYaacException;
 use binsky\yaac\Tests\Support\ClientTestCase;
 use binsky\yaac\Tests\Support\FakeAcmeServer;
 use binsky\yaac\Tests\Support\Fixtures;
@@ -41,6 +42,32 @@ final class OrderTest extends ClientTestCase
         self::assertSame(substr($order->getURL(), strrpos($order->getURL(), '/') + 1), $order->getId());
         self::assertSame(gmmktime(12, 0, 0, 1, 1, 2030), $order->getExpiresAt()->getTimestamp());
         self::assertSame('', $order->getCertificate());
+    }
+
+    public function testCreateOrderRejectsDomainsThatCannotBeEncoded(): void
+    {
+        $client = $this->createClient();
+        $client->getAccount();
+
+        try {
+            $client->createOrder(["\xff.example.org"]);
+            self::fail('Expected a GenericYaacException');
+        } catch (GenericYaacException $exception) {
+            self::assertStringStartsWith('Could not encode the data as JSON: Malformed UTF-8', $exception->getMessage());
+        }
+
+        self::assertSame([], $this->acme->signedRequestsTo(FakeAcmeServer::NEW_ORDER_URL), 'Nothing must be sent');
+    }
+
+    public function testCreateOrderRejectsInvalidDatesOfTheAcmeServer(): void
+    {
+        $this->acme->orderExpires = 'next week';
+        $client = $this->createClient();
+
+        $this->expectException(GenericYaacException::class);
+        $this->expectExceptionMessage('Invalid date "next week" received from the ACME server');
+
+        $client->createOrder(['example.org']);
     }
 
     public function testCreateOrderPropagatesAcmeErrors(): void

@@ -206,7 +206,7 @@ final class AcmeTransport
     {
         $request = $this->requestFactory->createRequest($method, $url)
             ->withHeader('Content-Type', 'application/jose+json')
-            ->withBody($this->streamFactory->createStream(json_encode($payload)));
+            ->withBody($this->streamFactory->createStream(Helper::jsonEncode($payload)));
 
         return $this->sendAcmeRequest($request);
     }
@@ -335,9 +335,9 @@ final class AcmeTransport
      */
     private function signPayloadJWK($payload, $url, AccountKeyInterface $accountKey): array
     {
-        $payload = is_array($payload) ? str_replace('\\/', '/', json_encode($payload)) : '';
+        $payload = is_array($payload) ? str_replace('\\/', '/', Helper::jsonEncode($payload)) : '';
         $payload = Helper::toSafeString($payload);
-        $protected = Helper::toSafeString(json_encode($this->getJWK($url, $accountKey)));
+        $protected = Helper::toSafeString(Helper::jsonEncode($this->getJWK($url, $accountKey)));
 
         $signature = $accountKey->sign($protected . '.' . $payload);
 
@@ -359,9 +359,9 @@ final class AcmeTransport
     private function signPayloadKid($payload, $url, AccountKeyInterface $accountKey, string $kid): array
     {
         // null results in an empty payload (POST-as-GET)
-        $payload = is_array($payload) || is_object($payload) ? str_replace('\\/', '/', json_encode($payload)) : '';
+        $payload = is_array($payload) || is_object($payload) ? str_replace('\\/', '/', Helper::jsonEncode($payload)) : '';
         $payload = Helper::toSafeString($payload);
-        $protected = Helper::toSafeString(json_encode($this->getKID($url, $accountKey, $kid)));
+        $protected = Helper::toSafeString(Helper::jsonEncode($this->getKID($url, $accountKey, $kid)));
 
         $signature = $accountKey->sign($protected . '.' . $payload);
 

@@ -7,6 +7,7 @@ use binsky\yaac\Data\Authorization;
 use binsky\yaac\Data\Challenge;
 use binsky\yaac\Data\File;
 use binsky\yaac\Data\Record;
+use binsky\yaac\Exceptions\GenericYaacException;
 use binsky\yaac\Tests\Support\Fixtures;
 use PHPUnit\Framework\TestCase;
 
@@ -22,6 +23,14 @@ final class AuthorizationTest extends TestCase
         self::assertSame(gmmktime(12, 0, 0, 1, 2, 2030), $authorization->getExpires()->getTimestamp());
         self::assertSame(self::DIGEST, $authorization->getDigest());
         self::assertSame([], $authorization->getChallenges());
+    }
+
+    public function testRejectsInvalidExpiry(): void
+    {
+        $this->expectException(GenericYaacException::class);
+        $this->expectExceptionMessage('Invalid date "tomorrow-ish" received from the ACME server');
+
+        new Authorization('example.org', 'tomorrow-ish', self::DIGEST);
     }
 
     public function testWithoutChallengesThereIsNothingToProvide(): void
