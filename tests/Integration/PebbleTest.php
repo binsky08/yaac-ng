@@ -107,6 +107,27 @@ final class PebbleTest extends TestCase
         self::assertSame('valid', $client->getOrder($order->getURL())->getStatus());
     }
 
+    /**
+     * Without a domain of at most 64 characters, the CSR has an empty subject
+     */
+    public function testIssuesCertificateForDomainsTooLongForTheCommonName(): void
+    {
+        $client = $this->createClient();
+        $domain = str_repeat('a', 60) . '.' . $this->randomDomain();
+        self::assertGreaterThan(64, strlen($domain));
+
+        $order = $client->createOrder([$domain]);
+        foreach ($client->authorize($order) as $authorization) {
+            $file = $authorization->getFile();
+            $this->challTestSrv->addHttp01($file->getFilename(), $file->getContents());
+            self::assertTrue($client->validate($authorization->getHttpChallenge()));
+        }
+        $certificate = $client->getCertificate($order, delay: 1, respectRetryAfterBelowNSeconds: 1);
+
+        self::assertSame([], openssl_csr_get_subject($certificate->getCsr()));
+        $this->assertCertificateFor($certificate, [$domain]);
+    }
+
     public function testIssuesWildcardCertificateForEcKeyUsingDns01(): void
     {
         $client = $this->createClient();

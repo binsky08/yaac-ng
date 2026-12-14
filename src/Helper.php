@@ -75,7 +75,7 @@ class Helper
      * Get a new CSR
      *
      * All domains are added as subjectAltName. The first domain that fits into the common name (up to 64 characters)
-     * becomes the common name, if none fits the subject stays without common name.
+     * becomes the common name, the only attribute of the subject. If none fits, the subject stays empty.
      *
      * @param array $domains
      * @param       $key
@@ -85,7 +85,8 @@ class Helper
      */
     public static function getCsr(array $domains, $key): string
     {
-        $subject = ['countryName' => 'NL'];
+        // ACME CAs only take the identifiers from the CSR, other subject attributes are ignored (RFC 8555, section 7.4)
+        $subject = [];
         foreach ($domains as $domain) {
             if (strlen($domain) <= self::COMMON_NAME_MAX_LENGTH) {
                 $subject['commonName'] = $domain;

@@ -68,9 +68,9 @@ final class HelperTest extends TestCase
         self::assertStringStartsWith('-----BEGIN CERTIFICATE REQUEST-----', $csr);
         self::assertStringEndsWith('-----END CERTIFICATE REQUEST-----', $csr, 'CSR must be trimmed');
         self::assertSame(
-            ['C' => 'NL', 'CN' => 'www.example.org'],
+            ['CN' => 'www.example.org'],
             openssl_csr_get_subject($csr),
-            'The first domain must be the common name'
+            'The first domain must be the common name and the only subject attribute'
         );
         self::assertSame($domains, Der::subjectAltDnsNames(Helper::toDer($csr)));
     }
@@ -93,7 +93,7 @@ final class HelperTest extends TestCase
 
         $csr = Helper::getCsr($domains, Fixtures::rsaKey());
 
-        self::assertSame(['C' => 'NL', 'CN' => 'example.org'], openssl_csr_get_subject($csr));
+        self::assertSame(['CN' => 'example.org'], openssl_csr_get_subject($csr));
         self::assertSame($domains, Der::subjectAltDnsNames(Helper::toDer($csr)), 'Long domains must stay in the SANs');
     }
 
@@ -103,7 +103,7 @@ final class HelperTest extends TestCase
 
         $csr = Helper::getCsr($domains, Fixtures::rsaKey());
 
-        self::assertSame(['C' => 'NL'], openssl_csr_get_subject($csr));
+        self::assertSame([], openssl_csr_get_subject($csr), 'The subject stays empty');
         self::assertSame($domains, Der::subjectAltDnsNames(Helper::toDer($csr)));
     }
 
