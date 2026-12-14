@@ -17,9 +17,10 @@ use Psr\Http\Message\ResponseInterface;
  * Checks whether a challenge is reachable before asking the ACME server to validate it
  *
  * The HTTP self-test fetches the challenge file like Let's Encrypt does, the DNS self-test looks the TXT record up via
- * Cloudflare's DNS-over-HTTPS API.
+ * Cloudflare's DNS-over-HTTPS API. This is the default self-test of the Client, configured by its
+ * self_test_http_client and request_factory options.
  */
-final class SelfTester
+final class SelfTester implements SelfTestInterface
 {
     /**
      * Maximum number of redirects the HTTP self-test follows, like Let's Encrypt does

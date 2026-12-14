@@ -5,7 +5,9 @@ namespace binsky\yaac\Tests\Client;
 use binsky\yaac\Client;
 use binsky\yaac\Data\Authorization;
 use binsky\yaac\SelfTest\SelfTester;
+use binsky\yaac\SelfTest\SelfTestInterface;
 use binsky\yaac\Tests\Support\ClientTestCase;
+use LogicException;
 
 /**
  * Client::selfTest() for HTTP-01 and DNS-01, checked against simulated web servers and Cloudflare's DoH JSON API
@@ -154,9 +156,82 @@ final class SelfTestTest extends ClientTestCase
     /**
      * @return array{0: \binsky\yaac\Tests\Support\TestClient, 1: Authorization}
      */
-    private function authorization(): array
+    public function testUsesAnOwnSelfTest(): void
     {
-        $client = $this->createClient();
+        $selfTest = new class implements SelfTestInterface {
+            public array $calls = [];
+
+            public function testHttp(Authorization $authorization, int $maxAttempts): bool
+            {
+                $this->calls[] = ['http', $authorization->getDomain(), $maxAttempts];
+
+                return false;
+            }
+
+            public function testDns(Authorization $authorization, int $maxAttempts): bool
+            {
+                $this->calls[] = ['dns', $authorization->getDomain(), $maxAttempts];
+
+                return true;
+            }
+        };
+        [$client, $authorization] = $this->authorization(['self_test' => $selfTest]);
+
+        self::assertFalse($client->selfTest($authorization, Client::VALIDATION_HTTP, 3));
+        self::assertTrue($client->selfTest($authorization, Client::VALIDATION_DNS, 7));
+
+        self::assertSame([['http', self::DOMAIN, 3], ['dns', self::DOMAIN, 7]], $selfTest->calls);
+        self::assertSame([], $this->web->requests, 'The default self-test must not run');
+    }
+
+    public function testClosureDecoratesTheDefaultSelfTest(): void
+    {
+        $default = null;
+        [$client, $authorization] = $this->authorization([
+            'self_test' => function (SelfTestInterface $selfTest) use (&$default) {
+                $default = $selfTest;
+
+                // keeps the HTTP self-test, replaces the DNS self-test, e.g. by an own resolver
+                return new class($selfTest) implements SelfTestInterface {
+                    public function __construct(private readonly SelfTestInterface $inner)
+                    {
+                    }
+
+                    public function testHttp(Authorization $authorization, int $maxAttempts): bool
+                    {
+                        return $this->inner->testHttp($authorization, $maxAttempts);
+                    }
+
+                    public function testDns(Authorization $authorization, int $maxAttempts): bool
+                    {
+                        return true;
+                    }
+                };
+            },
+        ]);
+        self::assertNull($default, 'The Closure is only called on first use');
+        $this->web->files[$this->challengeFileUrl($authorization)] = $authorization->getFile()->getContents();
+
+        self::assertTrue($client->selfTest($authorization, Client::VALIDATION_HTTP, 1));
+        self::assertTrue($client->selfTest($authorization, Client::VALIDATION_DNS, 1));
+
+        self::assertInstanceOf(SelfTester::class, $default);
+        self::assertCount(1, $this->web->requests, 'Only the HTTP self-test of the default self-test runs');
+    }
+
+    public function testRejectsAClosureThatReturnsNoSelfTest(): void
+    {
+        [$client, $authorization] = $this->authorization(['self_test' => static fn(SelfTestInterface $selfTest) => null]);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('The self_test Closure must return an implementation of ' . SelfTestInterface::class);
+
+        $client->selfTest($authorization);
+    }
+
+    private function authorization(array $config = []): array
+    {
+        $client = $this->createClient($config);
 
         return [$client, $client->authorize($client->createOrder([self::DOMAIN]))[0]];
     }

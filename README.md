@@ -59,9 +59,11 @@ Typical usage of the `Client` stays the same, but check the following breaking c
   of by `new Client()`, which only throws a `LogicException` for an invalid configuration. Call `getAccount()` right
   after creating the client to keep failing early. `getAccount()` now fetches the account data with a POST-as-GET
   request to the account URL instead of a `newAccount` request with `onlyReturnExisting`.
-- **Subclasses of `Client`:** the protected methods `getHttpClient()`, `getSelfTestClient()` and
-  `getSelfTestDNSClient()` now return `Psr\Http\Client\ClientInterface` instead of `GuzzleHttp\Client`, and the
-  `$httpClient` property is typed accordingly. The ACME client has no `base_uri` anymore, all requests use absolute
+- **Subclasses of `Client`:** the protected method `getHttpClient()` now returns `Psr\Http\Client\ClientInterface`
+  instead of `GuzzleHttp\Client`, and the `$httpClient` property is typed accordingly. The self-tests
+  (`selfHttpTest()`, `selfDNSTest()`, `getSelfTestClient()`, `getSelfTestDNSClient()`) moved into
+  `binsky\yaac\SelfTest\SelfTester`; to change them, pass the new `self_test` option (see
+  [Use your own self-test](#use-your-own-self-test)). The ACME client has no `base_uri` anymore, all requests use absolute
   URLs. Instead of overriding these methods to customize the HTTP clients, pass the new `http_client`,
   `self_test_http_client`, `request_factory` and `stream_factory` options. `getUrl()` is public now, so a subclass
   that overrides it must declare it `public` as well. Signed requests are sent through the new `signedRequest()`,
@@ -340,6 +342,40 @@ because Let’s Encrypt will perform [multiple viewpoint validation](https://com
 and your DNS provider may not have completed propagating the changes across their network. 
 
 If you proceed too soon, [Let's Encrypt will fail to validate](https://community.letsencrypt.org/t/during-secondary-validation-incorrect-txt-record/113643).
+
+
+#### Use your own self-test
+
+The default self-test (`binsky\yaac\SelfTest\SelfTester`) fetches the challenge file over HTTP and looks the TXT
+record up via Cloudflare's DNS-over-HTTPS API, which cannot see records of internal zones or split-horizon DNS.
+To check the challenges differently, implement `binsky\yaac\SelfTest\SelfTestInterface` and pass it as `self_test` option.
+To change only one of the two tests, pass a Closure: it receives the default self-test and returns the one to use,
+e.g. a decorator that keeps the HTTP self-test and queries your own resolver:
+
+```php
+use binsky\yaac\Data\Authorization;
+use binsky\yaac\SelfTest\SelfTestInterface;
+
+$client = new Client([
+    'username'  => 'example@example.org',
+    'fs'        => $filesystem,
+    'self_test' => fn(SelfTestInterface $default) => new class($default) implements SelfTestInterface {
+        public function __construct(private SelfTestInterface $default) {}
+
+        public function testHttp(Authorization $authorization, int $maxAttempts): bool
+        {
+            return $this->default->testHttp($authorization, $maxAttempts);
+        }
+
+        public function testDns(Authorization $authorization, int $maxAttempts): bool
+        {
+            $record = $authorization->getTxtRecord();
+            // e.g. ask the resolver of the system instead of Cloudflare
+            return in_array($record->getValue(), array_column(dns_get_record($record->getName(), DNS_TXT), 'txt'), true);
+        }
+    },
+]);
+```
 
 
 ### Request validation

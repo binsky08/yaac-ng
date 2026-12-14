@@ -18,6 +18,7 @@ use binsky\yaac\Exceptions\OpensslKeyParsingException;
 use binsky\yaac\Exceptions\OrderFailedException;
 use binsky\yaac\Exceptions\OpensslSignatureGenerationException;
 use binsky\yaac\SelfTest\SelfTester;
+use binsky\yaac\SelfTest\SelfTestInterface;
 use Closure;
 use DateTime;
 use DateTimeInterface;
@@ -129,6 +130,15 @@ class Client
     ];
 
     /**
+     * Options of replaceable components, mapped to the interface they must implement. Each takes an instance, or a
+     * Closure that receives the default instance and returns the one to use.
+     */
+    private const COMPONENT_OPTIONS = [
+        'account_key' => AccountKeyInterface::class,
+        'self_test' => SelfTestInterface::class,
+    ];
+
+    /**
      * Nonce of the last ACME response, empty if it was used already or the response did not contain one
      */
     protected string $nonce = '';
@@ -151,7 +161,10 @@ class Client
     protected ?array $directories = null;
     protected array $header = [];
     protected ClientInterface $httpClient;
-    private ?SelfTester $selfTester = null;
+    /**
+     * The self-test, null until it was created on first use
+     */
+    private ?SelfTestInterface $selfTester = null;
     protected RequestFactoryInterface $requestFactory;
     protected StreamFactoryInterface $streamFactory;
 
@@ -178,7 +191,10 @@ class Client
      * has no effect on a supplied http_client
      * @type ClientInterface $http_client PSR-18 client for the ACME API (defaults to Guzzle)
      * @type ClientInterface $self_test_http_client PSR-18 client for the HTTP and DNS self-tests (defaults to Guzzle
-     * clients with timeouts, ignoring invalid certificates of the HTTP challenge web server)
+     * clients with timeouts, ignoring invalid certificates of the HTTP challenge web server), has no effect on a
+     * supplied self_test instance
+     * @type SelfTestInterface|Closure $self_test The self-test of selfTest() (defaults to a SelfTester), or a Closure that
+     * receives the default self-test and returns the one to use, e.g. a decorator of it
      * @type RequestFactoryInterface $request_factory PSR-17 request factory (defaults to guzzlehttp/psr7)
      * @type StreamFactoryInterface $stream_factory PSR-17 stream factory (defaults to guzzlehttp/psr7)
      * @type bool $allow_chain_without_intermediate accept certificate chains without intermediate certificate, for
@@ -207,17 +223,18 @@ class Client
             throw new LogicException('The http_timeout option must be a positive number of seconds');
         }
 
-        $accountKey = $this->getOption('account_key');
-        if ($accountKey !== null && !$accountKey instanceof AccountKeyInterface && !$accountKey instanceof Closure) {
-            throw new LogicException(sprintf(
-                'The account_key option must implement %s or be a Closure returning one',
-                AccountKeyInterface::class
-            ));
+        foreach (self::COMPONENT_OPTIONS as $option => $interface) {
+            $component = $this->getOption($option);
+            if ($component !== null && !$component instanceof $interface && !$component instanceof Closure) {
+                throw new LogicException(
+                    sprintf('The %s option must implement %s or be a Closure returning one', $option, $interface)
+                );
+            }
         }
 
         if ($this->getOption('fs', false)) {
             $this->filesystem = $this->getOption('fs');
-        } elseif (!$accountKey instanceof AccountKeyInterface) {
+        } elseif (!$this->getOption('account_key') instanceof AccountKeyInterface) {
             // only the default account key is stored in the filesystem
             throw new LogicException('No filesystem option supplied');
         }
@@ -349,12 +366,14 @@ class Client
     }
 
     /**
-     * Run a self-test for the authorization
+     * Run a self-test for the authorization, with the self-test of the self_test option
      * @param Authorization $authorization
      * @param string $type
      * @param int $maxAttempts
      * @return bool
-     * @throws ClientExceptionInterface only for the DNS self-test, the HTTP self-test treats errors as failed attempts
+     * @throws ClientExceptionInterface only for the DNS self-test of the default SelfTester, its HTTP self-test treats
+     * errors as failed attempts
+     * @throws LogicException when a self_test Closure does not return a SelfTestInterface
      */
     public function selfTest(Authorization $authorization, string $type = self::VALIDATION_HTTP, int $maxAttempts = 15): bool
     {
@@ -667,13 +686,16 @@ class Client
     }
 
     /**
-     * Returns the self-tester, created from the self_test_http_client and request_factory options on first use
+     * Returns the self-test, created from the self_test option on first use
+     *
+     * @throws LogicException when a self_test Closure does not return a SelfTestInterface
      */
-    private function getSelfTester(): SelfTester
+    private function getSelfTester(): SelfTestInterface
     {
-        return $this->selfTester ??= new SelfTester(
-            $this->getOption('self_test_http_client'),
-            $this->getRequestFactory()
+        return $this->selfTester ??= $this->resolveComponent(
+            'self_test',
+            SelfTestInterface::class,
+            fn() => new SelfTester($this->getOption('self_test_http_client'), $this->getRequestFactory())
         );
     }
 

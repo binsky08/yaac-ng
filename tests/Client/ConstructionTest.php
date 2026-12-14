@@ -66,6 +66,10 @@ final class ConstructionTest extends ClientTestCase
                 ['username' => self::USERNAME, 'fs' => $fs, 'account_key' => 'account.pem'],
                 'The account_key option must implement binsky\yaac\AccountKey\AccountKeyInterface or be a Closure returning one',
             ],
+            'self_test of the wrong type' => [
+                ['username' => self::USERNAME, 'fs' => $fs, 'self_test' => new \stdClass()],
+                'The self_test option must implement binsky\yaac\SelfTest\SelfTestInterface or be a Closure returning one',
+            ],
             'account_key Closure without filesystem for the default key' => [
                 ['username' => self::USERNAME, 'account_key' => static fn($key) => $key],
                 'No filesystem option supplied',
