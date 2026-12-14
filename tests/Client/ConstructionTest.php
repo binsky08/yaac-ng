@@ -180,6 +180,36 @@ final class ConstructionTest extends ClientTestCase
         self::assertSame(['mailto:' . self::USERNAME], $accounts[0]['contact']);
     }
 
+    public function testSubclassesCanExtendTheNewAccountPayload(): void
+    {
+        $client = new class([
+            'username' => self::USERNAME,
+            'fs' => $this->filesystem,
+            'baseUriOverride' => FakeAcmeServer::DIRECTORY_URL,
+            'http_client' => $this->acme,
+        ]) extends Client {
+            public array $arguments = [];
+
+            protected function getNewAccountPayload(array $accountJwk, string $newAccountUrl): array
+            {
+                $this->arguments = [$accountJwk, $newAccountUrl];
+
+                // e.g. an External Account Binding (RFC 8555, section 7.3.4)
+                return parent::getNewAccountPayload($accountJwk, $newAccountUrl) + ['externalAccountBinding' => ['test']];
+            }
+        };
+
+        $client->getAccount();
+
+        $payload = $this->acme->signedRequestsTo(FakeAcmeServer::NEW_ACCOUNT_URL)[0]['payload'];
+        self::assertSame(
+            ['contact' => ['mailto:' . self::USERNAME], 'termsOfServiceAgreed' => true, 'externalAccountBinding' => ['test']],
+            $payload
+        );
+        self::assertSame(Fixtures::thumbprintOfKey(Fixtures::rsaKey('account')), Jwk::thumbprint($client->arguments[0]));
+        self::assertSame(FakeAcmeServer::NEW_ACCOUNT_URL, $client->arguments[1]);
+    }
+
     public function testReusesExistingAccount(): void
     {
         $first = $this->createClient()->getAccount();

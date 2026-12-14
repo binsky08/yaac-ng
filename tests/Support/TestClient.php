@@ -4,6 +4,7 @@ namespace binsky\yaac\Tests\Support;
 
 use binsky\yaac\Client;
 use binsky\yaac\Internal\AcmeTransport;
+use Closure;
 use Psr\Http\Client\ClientInterface;
 
 /**
@@ -25,6 +26,9 @@ final class TestClient extends Client
      */
     public function defaultHttpClient(): ClientInterface
     {
-        return (new AcmeTransport($this->config))->createDefaultHttpClient();
+        // the transport is private to the Client, reach it in the scope of the Client to test the option mapping
+        $transport = Closure::bind(fn(): AcmeTransport => $this->getTransport(), $this, Client::class)();
+
+        return $transport->createDefaultHttpClient();
     }
 }

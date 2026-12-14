@@ -131,7 +131,7 @@ class Client
     /**
      * The account, null until it was registered (or looked up) on first use
      */
-    protected ?Account $account = null;
+    private ?Account $account = null;
     /**
      * The account key, null until it was created on first use
      */
@@ -140,8 +140,7 @@ class Client
      * JWK thumbprint of the account key, null until it was computed on first use
      */
     private ?string $thumbprint = null;
-    protected ?Filesystem $filesystem = null;
-    protected array $header = [];
+    private ?Filesystem $filesystem = null;
     /**
      * The self-test, null until it was created on first use
      */
@@ -185,7 +184,7 @@ class Client
      *
      * @throws LogicException when the configuration is invalid
      */
-    public function __construct(protected array $config = [])
+    public function __construct(private readonly array $config = [])
     {
         foreach (self::HTTP_OPTIONS as $option => $interface) {
             if ($this->getOption($option) !== null && !$this->getOption($option) instanceof $interface) {
@@ -501,7 +500,7 @@ class Client
      * @throws OpensslKeyParsingException
      * @throws OpensslSignatureGenerationException
      */
-    protected function doAsyncOrderFinalization(
+    private function doAsyncOrderFinalization(
         Order             $order,
         array             $data,
         ResponseInterface $response,
@@ -578,16 +577,12 @@ class Client
      * @throws OpensslKeyParsingException
      * @throws OpensslSignatureGenerationException
      */
-    protected function registerAccount(): Account
+    private function registerAccount(): Account
     {
+        $newAccountUrl = $this->getUrl(self::DIRECTORY_NEW_ACCOUNT);
         $response = $this->signedRequest(
-            $this->getUrl(self::DIRECTORY_NEW_ACCOUNT),
-            [
-                'contact' => [
-                    'mailto:' . $this->getOption('username'),
-                ],
-                'termsOfServiceAgreed' => true,
-            ],
+            $newAccountUrl,
+            $this->getNewAccountPayload($this->getAccountKey()->getJwk(), $newAccountUrl),
             true
         );
 
@@ -600,6 +595,26 @@ class Client
     }
 
     /**
+     * The payload of the newAccount request, which registers the account or looks up the existing one
+     *
+     * Extension point: override it to add fields to the registration, e.g. an External Account Binding
+     * (RFC 8555, section 7.3.4), which some CAs require, by extending the payload of parent::getNewAccountPayload().
+     *
+     * @param array $accountJwk the public account key as JWK, e.g. the payload of an External Account Binding
+     * @param string $newAccountUrl the URL the payload is sent to, e.g. the "url" of an External Account Binding
+     * @return array the payload, by default the contact and the agreement to the terms of service
+     */
+    protected function getNewAccountPayload(array $accountJwk, string $newAccountUrl): array
+    {
+        return [
+            'contact' => [
+                'mailto:' . $this->getOption('username'),
+            ],
+            'termsOfServiceAgreed' => true,
+        ];
+    }
+
+    /**
      * Returns the account URL, registering the account on first use
      *
      * @throws FilesystemException
@@ -609,7 +624,7 @@ class Client
      * @throws OpensslKeyParsingException
      * @throws OpensslSignatureGenerationException
      */
-    protected function getAccountUrl(): string
+    private function getAccountUrl(): string
     {
         $this->account ??= $this->registerAccount();
 
@@ -722,7 +737,18 @@ class Client
 
     private function getTransport(): AcmeTransport
     {
-        return $this->transport ??= new AcmeTransport($this->config);
+        return $this->transport ??= new AcmeTransport(
+            $this->getOption(
+                'baseUriOverride',
+                $this->getOption('mode', self::MODE_LIVE) == self::MODE_LIVE ? self::DIRECTORY_LIVE : self::DIRECTORY_STAGING
+            ),
+            $this->getOption('http_client'),
+            $this->getOption('request_factory'),
+            $this->getOption('stream_factory'),
+            $this->getOption('user_agent'),
+            $this->getOption('http_timeout', self::HTTP_TIMEOUT),
+            $this->getOption('source_ip')
+        );
     }
 
     private function accountFromResponse(ResponseInterface $response, string $url): Account
@@ -763,7 +789,7 @@ class Client
      *
      * @return mixed|null
      */
-    protected function getOption($key, $default = null): mixed
+    private function getOption($key, $default = null): mixed
     {
         if (isset($this->config[$key])) {
             return $this->config[$key];
@@ -787,7 +813,7 @@ class Client
      * @throws OpensslSignatureGenerationException
      * @throws \Exception when DateTime cannot be constructed in \binsky\yaac\Data\Order::__construct
      */
-    protected function orderFromRequest(string $url, ?array $payload, ?array $domains = null): Order
+    private function orderFromRequest(string $url, ?array $payload, ?array $domains = null): Order
     {
         $response = $this->signedRequest($url, $payload);
         $data = json_decode((string)$response->getBody(), true);

@@ -7,3 +7,5 @@
 31888ff58f5c38e2990ab08e706e0badbcca2983
 # move the self-tests from Client into SelfTester
 0b38662934aa0b54a6a3a8578cf2275b12f16127
+# move the ACME transport from Client into AcmeTransport
+75c1528a1e88ac8bd599f48be98d53de44eb1f37

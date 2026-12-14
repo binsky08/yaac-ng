@@ -43,15 +43,32 @@ final class AcmeTransport
      * The ACME directory, null until it was fetched on first use
      */
     private ?array $directories = null;
-    private ClientInterface $httpClient;
-    private RequestFactoryInterface $requestFactory;
-    private StreamFactoryInterface $streamFactory;
+    private readonly ClientInterface $httpClient;
+    private readonly RequestFactoryInterface $requestFactory;
+    private readonly StreamFactoryInterface $streamFactory;
 
     /**
-     * @param array $config the options of the Client
+     * @param string $directoryUrl URL of the ACME directory
+     * @param ClientInterface|null $httpClient PSR-18 client for the ACME API, defaults to createDefaultHttpClient()
+     * @param RequestFactoryInterface|null $requestFactory defaults to guzzlehttp/psr7
+     * @param StreamFactoryInterface|null $streamFactory defaults to guzzlehttp/psr7
+     * @param string|null $userAgent product token(s) of the application, sent in front of the User-Agent of the library
+     * @param int|float $timeout seconds the default HTTP client waits for a response
+     * @param string|null $sourceIp local IP address the default HTTP client binds to
      */
-    public function __construct(private readonly array $config)
+    public function __construct(
+        private readonly string $directoryUrl,
+        ?ClientInterface $httpClient = null,
+        ?RequestFactoryInterface $requestFactory = null,
+        ?StreamFactoryInterface $streamFactory = null,
+        private readonly ?string $userAgent = null,
+        private readonly int|float $timeout = Client::HTTP_TIMEOUT,
+        private readonly ?string $sourceIp = null,
+    )
     {
+        $this->httpClient = $httpClient ?? $this->createDefaultHttpClient();
+        $this->requestFactory = $requestFactory ?? new HttpFactory();
+        $this->streamFactory = $streamFactory ?? new HttpFactory();
     }
 
     /**
@@ -137,13 +154,12 @@ final class AcmeTransport
     public function createDefaultHttpClient(): ClientInterface
     {
         // without timeouts, an unresponsive ACME server would block the calling process forever
-        $timeout = $this->getOption('http_timeout', Client::HTTP_TIMEOUT);
         $config = [
-            'timeout' => $timeout,
-            'connect_timeout' => min(Client::HTTP_CONNECT_TIMEOUT, $timeout),
+            'timeout' => $this->timeout,
+            'connect_timeout' => min(Client::HTTP_CONNECT_TIMEOUT, $this->timeout),
         ];
-        $sourceIp = $this->getOption('source_ip', false);
-        if ($sourceIp !== false) {
+        $sourceIp = $this->sourceIp;
+        if ($sourceIp !== null) {
             // the cURL handler is used if ext-curl is available, otherwise the stream handler
             if (defined('CURLOPT_INTERFACE')) {
                 $config['curl'] = [CURLOPT_INTERFACE => $sourceIp];
@@ -164,55 +180,16 @@ final class AcmeTransport
     {
         if ($this->directories === null) {
             $response = $this->sendAcmeRequest(
-                $this->getRequestFactory()->createRequest('GET', $this->getDirectoryUrl())
+                $this->requestFactory->createRequest('GET', $this->directoryUrl)
             );
             $directory = json_decode((string)$response->getBody(), true);
             if (!is_array($directory)) {
-                throw new GenericYaacException('Invalid ACME directory received from ' . $this->getDirectoryUrl());
+                throw new GenericYaacException('Invalid ACME directory received from ' . $this->directoryUrl);
             }
             $this->directories = $directory;
         }
 
         return $this->directories;
-    }
-
-    /**
-     * URL of the ACME directory, derived from the mode or baseUriOverride option
-     */
-    private function getDirectoryUrl(): string
-    {
-        return $this->getOption(
-            'baseUriOverride',
-            ($this->getOption('mode', Client::MODE_LIVE) == Client::MODE_LIVE) ?
-                Client::DIRECTORY_LIVE : Client::DIRECTORY_STAGING
-        );
-    }
-
-    /**
-     * Returns the PSR-18 client used for the ACME API: the http_client option or a default Guzzle client
-     */
-    private function getHttpClient(): ClientInterface
-    {
-        if (empty($this->httpClient)) {
-            $this->httpClient = $this->getOption('http_client') ?? $this->createDefaultHttpClient();
-        }
-        return $this->httpClient;
-    }
-
-    private function getRequestFactory(): RequestFactoryInterface
-    {
-        if (empty($this->requestFactory)) {
-            $this->requestFactory = $this->getOption('request_factory') ?? new HttpFactory();
-        }
-        return $this->requestFactory;
-    }
-
-    private function getStreamFactory(): StreamFactoryInterface
-    {
-        if (empty($this->streamFactory)) {
-            $this->streamFactory = $this->getOption('stream_factory') ?? new HttpFactory();
-        }
-        return $this->streamFactory;
     }
 
     /**
@@ -227,9 +204,9 @@ final class AcmeTransport
      */
     private function request(string $url, array $payload = [], string $method = 'POST'): ResponseInterface
     {
-        $request = $this->getRequestFactory()->createRequest($method, $url)
+        $request = $this->requestFactory->createRequest($method, $url)
             ->withHeader('Content-Type', 'application/jose+json')
-            ->withBody($this->getStreamFactory()->createStream(json_encode($payload)));
+            ->withBody($this->streamFactory->createStream(json_encode($payload)));
 
         return $this->sendAcmeRequest($request);
     }
@@ -245,7 +222,7 @@ final class AcmeTransport
         // RFC 8555, section 6.1: ACME clients MUST send a User-Agent
         $request = $request->withHeader('User-Agent', $this->getUserAgent());
 
-        $response = $this->getHttpClient()->sendRequest($request);
+        $response = $this->httpClient->sendRequest($request);
         if ($response->hasHeader('Replay-Nonce')) {
             $this->nonce = $response->getHeaderLine('Replay-Nonce');
         }
@@ -271,11 +248,11 @@ final class AcmeTransport
         }
 
         $userAgent = sprintf('yaac-ng/%s PHP/%d.%d', $version ?? 'unknown', PHP_MAJOR_VERSION, PHP_MINOR_VERSION);
-        if ($this->getHttpClient() instanceof GuzzleClientInterface) {
+        if ($this->httpClient instanceof GuzzleClientInterface) {
             $userAgent .= ' GuzzleHttp/' . GuzzleClientInterface::MAJOR_VERSION;
         }
-        if ($this->getOption('user_agent') !== null) {
-            $userAgent = $this->getOption('user_agent') . ' ' . $userAgent;
+        if ($this->userAgent !== null) {
+            $userAgent = $this->userAgent . ' ' . $userAgent;
         }
 
         return $userAgent;
@@ -297,7 +274,7 @@ final class AcmeTransport
         if (empty($this->nonce)) {
             // sendAcmeRequest() remembers the Replay-Nonce header
             $this->sendAcmeRequest(
-                $this->getRequestFactory()->createRequest('HEAD', $this->getUrl(Client::DIRECTORY_NEW_NONCE))
+                $this->requestFactory->createRequest('HEAD', $this->getUrl(Client::DIRECTORY_NEW_NONCE))
             );
             if (empty($this->nonce)) {
                 throw new GenericYaacException(
@@ -393,22 +370,5 @@ final class AcmeTransport
             'payload' => $payload,
             'signature' => Helper::toSafeString($signature),
         ];
-    }
-
-    /**
-     * Get a defined option
-     *
-     * @param      $key
-     * @param null $default
-     *
-     * @return mixed|null
-     */
-    private function getOption($key, $default = null): mixed
-    {
-        if (isset($this->config[$key])) {
-            return $this->config[$key];
-        }
-
-        return $default;
     }
 }
