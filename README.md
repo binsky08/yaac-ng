@@ -705,6 +705,14 @@ The tests come in two layers:
 Both layers run on GitHub Actions: the first for all supported PHP versions with the newest and the
 oldest allowed dependency versions, the integration tests for the oldest and newest PHP version.
 
+Before a release, `tests/letsencrypt-staging.php` runs the whole flow against Let's Encrypt's staging environment,
+for domains you control, and checks the certificate. It publishes the HTTP-01 files into a web root or asks you to
+create the DNS-01 records, see `php tests/letsencrypt-staging.php --help`:
+
+```bash
+php tests/letsencrypt-staging.php --email=ops@example.org --domain=example.org --webroot=/var/www/html
+```
+
 [PHPStan](https://phpstan.org/) checks the library on level 8 and the tests on level 5, against all supported PHP
 versions; GitHub Actions runs it as well:
 
