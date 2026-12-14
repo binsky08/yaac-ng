@@ -151,6 +151,11 @@ bind to the given local IP address. Without `self_test_http_client`, the self-te
 accept any certificate when a challenge URL redirects to HTTPS (like Let's Encrypt does). Redirects are followed by
 the library itself, so the supplied client does not need to follow them.
 
+As RFC 8555 requires, every ACME request carries a `User-Agent` naming this library, its version and the PHP version,
+e.g. `yaac-ng/3.0.0 PHP/8.4 GuzzleHttp/7` (the HTTP client is only named if it is a Guzzle client). To identify your
+application as well, pass its name and version as `user_agent` option, e.g. `'user_agent' => 'my-app/1.2'`, which is
+sent in front of it: `my-app/1.2 yaac-ng/3.0.0 PHP/8.4 GuzzleHttp/7`.
+
 
 ### Error handling
 

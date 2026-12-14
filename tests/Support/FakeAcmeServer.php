@@ -160,6 +160,13 @@ final class FakeAcmeServer implements ClientInterface
         $url = (string)$request->getUri();
         $method = $request->getMethod();
 
+        // RFC 8555, section 6.1, Pebble rejects requests without User-Agent as well
+        Assert::assertMatchesRegularExpression(
+            '~(^| )yaac-ng/\S+ PHP/\d+\.\d+( |$)~',
+            $request->getHeaderLine('User-Agent'),
+            'ACME requests must carry the User-Agent of the library'
+        );
+
         if ($url === $this->directoryUrl) {
             Assert::assertSame('GET', $method, 'The directory must be fetched with GET');
 

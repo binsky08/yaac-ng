@@ -9,6 +9,7 @@ use binsky\yaac\Tests\Support\FakeAcmeServer;
 use binsky\yaac\Tests\Support\Fixtures;
 use binsky\yaac\Tests\Support\Jwk;
 use binsky\yaac\Tests\Support\TestClient;
+use League\Flysystem\Filesystem;
 use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -58,7 +59,25 @@ final class ConstructionTest extends ClientTestCase
                 ['username' => self::USERNAME, 'fs' => $fs, 'http_timeout' => '60'],
                 'The http_timeout option must be a positive number of seconds',
             ],
+            ...self::invalidUserAgents($fs),
         ];
+    }
+
+    private static function invalidUserAgents(Filesystem $fs): array
+    {
+        $cases = [
+            'empty user_agent' => '',
+            'user_agent with header injection' => "my-app/1.2\r\nX-Injected: 1",
+            'user_agent with non-ASCII characters' => 'my-äpp/1.2',
+            'user_agent with leading space' => ' my-app/1.2',
+            'user_agent with double space' => 'my-app/1.2  other/1.0',
+            'user_agent as array' => ['my-app/1.2'],
+        ];
+
+        return array_map(static fn($userAgent) => [
+            ['username' => self::USERNAME, 'fs' => $fs, 'user_agent' => $userAgent],
+            'The user_agent option must be a non-empty string of printable ASCII characters, e.g. "my-app/1.2"',
+        ], $cases);
     }
 
     #[DataProvider('directoryProvider')]

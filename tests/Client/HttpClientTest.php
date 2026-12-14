@@ -8,7 +8,11 @@ use binsky\yaac\Exceptions\GenericYaacException;
 use binsky\yaac\Tests\Support\ClientTestCase;
 use binsky\yaac\Tests\Support\FakeAcmeServer;
 use binsky\yaac\Tests\Support\TestClient;
+use Composer\InstalledVersions;
 use GuzzleHttp\Client as GuzzleClient;
+use GuzzleHttp\ClientInterface as GuzzleClientInterface;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -33,6 +37,58 @@ final class HttpClientTest extends ClientTestCase
         // directory, newNonce, newAccount (twice), newNonce + newOrder
         self::assertGreaterThanOrEqual(5, count($this->acme->requests));
         self::assertSame(FakeAcmeServer::DIRECTORY_URL, (string)$this->acme->requests[0]->getUri());
+    }
+
+    public function testSendsTheUserAgentOfTheLibraryWithEveryAcmeRequest(): void
+    {
+        $client = $this->createClient();
+        $client->getCertificate($this->createReadyOrder($client));
+
+        $expected = sprintf(
+            'yaac-ng/%s PHP/%d.%d',
+            InstalledVersions::getPrettyVersion('binsky/yaac-ng'),
+            PHP_MAJOR_VERSION,
+            PHP_MINOR_VERSION
+        );
+        self::assertSame(['GET', 'HEAD', 'POST'], array_values(array_unique(array_map(
+            static fn(RequestInterface $request) => $request->getMethod(),
+            $this->acme->requests
+        ))));
+        foreach ($this->acme->requests as $request) {
+            self::assertSame($expected, $request->getHeaderLine('User-Agent'), (string)$request->getUri());
+        }
+    }
+
+    public function testUserAgentOptionIsSentInFrontOfTheUserAgentOfTheLibrary(): void
+    {
+        $this->createClient(['user_agent' => 'my-app/1.2 (+https://example.org)']);
+
+        self::assertNotEmpty($this->acme->requests);
+        foreach ($this->acme->requests as $request) {
+            self::assertMatchesRegularExpression(
+                '~^my-app/1\.2 \(\+https://example\.org\) yaac-ng/\S+ PHP/\d+\.\d+$~',
+                $request->getHeaderLine('User-Agent')
+            );
+        }
+    }
+
+    public function testUserAgentNamesGuzzleWhenTheAcmeClientIsAGuzzleClient(): void
+    {
+        // a Guzzle client whose handler forwards the requests to the fake ACME server
+        $guzzle = new GuzzleClient(['handler' => HandlerStack::create(
+            fn(RequestInterface $request) => Create::promiseFor($this->acme->sendRequest($request))
+        )]);
+
+        $this->createClient(['http_client' => $guzzle]);
+
+        self::assertNotEmpty($this->acme->requests);
+        foreach ($this->acme->requests as $request) {
+            self::assertStringEndsWith(
+                ' GuzzleHttp/' . GuzzleClientInterface::MAJOR_VERSION,
+                $request->getHeaderLine('User-Agent'),
+                'Guzzle must keep the User-Agent of the library'
+            );
+        }
     }
 
     public function testUsesTheSuppliedFactories(): void

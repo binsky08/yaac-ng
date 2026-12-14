@@ -18,7 +18,9 @@ use binsky\yaac\Exceptions\OpensslSignatureGenerationException;
 use DateTime;
 use DateTimeInterface;
 use DateTimeZone;
+use Composer\InstalledVersions;
 use GuzzleHttp\Client as GuzzleClient;
+use GuzzleHttp\ClientInterface as GuzzleClientInterface;
 use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\Uri;
 use GuzzleHttp\Psr7\UriResolver;
@@ -36,6 +38,11 @@ use Psr\Http\Message\StreamFactoryInterface;
 
 class Client
 {
+    /**
+     * Composer package name, used to determine the version for the User-Agent
+     */
+    private const PACKAGE_NAME = 'binsky/yaac-ng';
+
     /**
      * Live url
      */
@@ -154,6 +161,8 @@ class Client
      * @type string $username The acme username
      * @type string $source_ip The source IP the default Guzzle client binds to (defaults to the OS default),
      * has no effect on a supplied http_client
+     * @type string $user_agent Product token(s) of your application, e.g. "my-app/1.2", sent in front of the
+     * User-Agent of the library with every ACME request
      * @type int|float $http_timeout Seconds the default Guzzle client waits for an ACME response (defaults to HTTP_TIMEOUT),
      * has no effect on a supplied http_client
      * @type ClientInterface $http_client PSR-18 client for the ACME API (defaults to Guzzle)
@@ -178,6 +187,14 @@ class Client
             if ($this->getOption($option) !== null && !$this->getOption($option) instanceof $interface) {
                 throw new LogicException(sprintf('The %s option must implement %s', $option, $interface));
             }
+        }
+
+        $userAgent = $this->getOption('user_agent');
+        // printable ASCII only, which also prevents injecting further headers
+        if ($userAgent !== null && (!is_string($userAgent) || !preg_match('/^[\x21-\x7e]+( [\x21-\x7e]+)*$/', $userAgent))) {
+            throw new LogicException(
+                'The user_agent option must be a non-empty string of printable ASCII characters, e.g. "my-app/1.2"'
+            );
         }
 
         $timeout = $this->getOption('http_timeout');
@@ -952,6 +969,9 @@ class Client
      */
     protected function sendAcmeRequest(RequestInterface $request): ResponseInterface
     {
+        // RFC 8555, section 6.1: ACME clients MUST send a User-Agent
+        $request = $request->withHeader('User-Agent', $this->getUserAgent());
+
         $response = $this->getHttpClient()->sendRequest($request);
         if ($response->hasHeader('Replay-Nonce')) {
             $this->nonce = $response->getHeaderLine('Replay-Nonce');
@@ -962,6 +982,30 @@ class Client
         }
 
         return $response;
+    }
+
+    /**
+     * User-Agent of the ACME requests, e.g. "my-app/1.2 yaac-ng/3.0.0 PHP/8.4 GuzzleHttp/7"
+     *
+     * Starts with the user_agent option, if given, followed by the ACME client and its version and, if known, the HTTP
+     * client, as RFC 8555 (section 6.1) recommends. Override it to replace the User-Agent completely.
+     */
+    protected function getUserAgent(): string
+    {
+        $version = null;
+        if (class_exists(InstalledVersions::class) && InstalledVersions::isInstalled(self::PACKAGE_NAME)) {
+            $version = InstalledVersions::getPrettyVersion(self::PACKAGE_NAME);
+        }
+
+        $userAgent = sprintf('yaac-ng/%s PHP/%d.%d', $version ?? 'unknown', PHP_MAJOR_VERSION, PHP_MINOR_VERSION);
+        if ($this->getHttpClient() instanceof GuzzleClientInterface) {
+            $userAgent .= ' GuzzleHttp/' . GuzzleClientInterface::MAJOR_VERSION;
+        }
+        if ($this->getOption('user_agent') !== null) {
+            $userAgent = $this->getOption('user_agent') . ' ' . $userAgent;
+        }
+
+        return $userAgent;
     }
 
     /**
