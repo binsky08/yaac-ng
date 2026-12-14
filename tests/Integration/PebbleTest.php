@@ -265,7 +265,11 @@ final class PebbleTest extends TestCase
      */
     private function waitAfterFinalization(RecordingHttpClient $http, Order $order): array
     {
-        $finalize = $http->exchangesWith('POST', $order->getFinalizeURL());
+        // a finalization rejected with badNonce (Pebble's random nonce rejection) is retried
+        $finalize = array_values(array_filter(
+            $http->exchangesWith('POST', $order->getFinalizeURL()),
+            static fn(array $exchange) => $exchange['response']->getStatusCode() === 200
+        ));
         self::assertCount(1, $finalize);
         self::assertSame('processing', json_decode((string)$finalize[0]['response']->getBody(), true)['status']);
 
