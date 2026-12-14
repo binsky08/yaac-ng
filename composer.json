@@ -1,15 +1,19 @@
 {
   "name": "binsky/yaac-ng",
-  "description": "Yet Another ACME client (Next-Gen): a decoupled LetsEncrypt client",
+  "description": "Yet Another ACME Client (Next-Gen): obtain certificates from Let's Encrypt and other ACME (RFC 8555) CAs, decoupled from web servers and files, based on PSR-18",
   "type": "package",
   "keywords": [
-    "afosto",
-    "lets",
     "acme",
-    "acmev2",
-    "v2",
-    "encrypt",
-    "letsencrypt"
+    "rfc8555",
+    "letsencrypt",
+    "lets-encrypt",
+    "certificate",
+    "ssl",
+    "tls",
+    "http-01",
+    "dns-01",
+    "wildcard",
+    "psr-18"
   ],
   "license": "Apache-2.0",
   "authors": [
