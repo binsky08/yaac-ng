@@ -3,6 +3,7 @@
 namespace binsky\yaac\Tests\Support;
 
 use binsky\yaac\Client;
+use binsky\yaac\Internal\AcmeTransport;
 use Psr\Http\Client\ClientInterface;
 
 /**
@@ -24,6 +25,6 @@ final class TestClient extends Client
      */
     public function defaultHttpClient(): ClientInterface
     {
-        return $this->createDefaultHttpClient();
+        return (new AcmeTransport($this->config))->createDefaultHttpClient();
     }
 }
