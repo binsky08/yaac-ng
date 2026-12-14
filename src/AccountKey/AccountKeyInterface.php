@@ -20,6 +20,7 @@ interface AccountKeyInterface
     /**
      * The public key as JWK (RFC 7517), e.g. ['e' => ..., 'kty' => 'RSA', 'n' => ...] with base64url encoded values
      *
+     * @return array<string, string>
      * @throws YaacException when the key is not available
      */
     public function getJwk(): array;

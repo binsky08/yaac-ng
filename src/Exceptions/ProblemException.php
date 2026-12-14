@@ -9,6 +9,7 @@ abstract class ProblemException extends YaacException
 {
     /**
      * @param string $message the problem type and detail are appended
+     * @param array<string, mixed>|null $problem the decoded problem document
      */
     public function __construct(
         string                  $message,
@@ -42,6 +43,8 @@ abstract class ProblemException extends YaacException
 
     /**
      * The decoded problem document, null if there is none
+     *
+     * @return array<string, mixed>|null
      */
     public function getProblem(): ?array
     {

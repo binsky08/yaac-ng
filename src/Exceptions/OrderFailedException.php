@@ -11,7 +11,7 @@ class OrderFailedException extends ProblemException
 {
     /**
      * @param string $orderUrl
-     * @param array $order the decoded order object returned by the ACME server
+     * @param array<string, mixed> $order the decoded order object returned by the ACME server
      * @param \Throwable|null $previous
      */
     public function __construct(
@@ -35,6 +35,8 @@ class OrderFailedException extends ProblemException
 
     /**
      * The decoded order object
+     *
+     * @return array<string, mixed>
      */
     public function getOrderData(): array
     {

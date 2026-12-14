@@ -120,7 +120,7 @@ final class SelfTester implements SelfTestInterface
                 }
             }
             if ($maxAttempts > 1) {
-                sleep(ceil(45 / $maxAttempts));
+                sleep((int)ceil(45 / $maxAttempts));
             }
             $maxAttempts--;
         } while ($maxAttempts > 0);

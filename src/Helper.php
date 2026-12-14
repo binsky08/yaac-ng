@@ -9,6 +9,7 @@ use binsky\yaac\Exceptions\OpensslKeyParsingException;
 use DateTime;
 use JsonException;
 use OpenSSLAsymmetricKey;
+use OpenSSLCertificate;
 use OpenSSLCertificateSigningRequest;
 
 /**
@@ -24,28 +25,38 @@ class Helper
     const COMMON_NAME_MAX_LENGTH = 64;
 
     /**
-     * Formatter
-     * @param $pem
-     * @return false|string
+     * Convert a PEM encoded object (e.g. a CSR) to DER
+     *
+     * @param string $pem with LF or CRLF line endings, surrounding whitespace is ignored
+     * @return string
+     * @throws CertificateParsingException when the PEM data is no valid base64
      * @see https://eidson.info/post/php_eol_is_broken
      */
-    public static function toDer($pem): false|string
+    public static function toDer(string $pem): string
     {
-        $lines = explode("\n", str_replace(["\r\n", "\r"], "\n", $pem));
-        $lines = array_slice($lines, 1, -1);
+        // everything but the "-----BEGIN ...-----" and "-----END ...-----" lines
+        $lines = array_filter(
+            explode("\n", str_replace(["\r\n", "\r"], "\n", trim($pem))),
+            static fn(string $line) => !str_starts_with($line, '-----')
+        );
 
-        return base64_decode(implode('', $lines));
+        $der = base64_decode(implode('', array_map('trim', $lines)), true);
+        if ($der === false) {
+            throw new CertificateParsingException('Invalid PEM data, the content is no valid base64');
+        }
+
+        return $der;
     }
 
     /**
      * Return certificate expiry date
      *
-     * @param $certificate
+     * @param OpenSSLCertificate|string $certificate PEM encoded, the first certificate of a chain is used
      *
      * @return DateTime
      * @throws CertificateParsingException
      */
-    public static function getCertExpiryDate($certificate): DateTime
+    public static function getCertExpiryDate(OpenSSLCertificate|string $certificate): DateTime
     {
         $info = openssl_x509_parse($certificate);
         if ($info === false) {
@@ -85,13 +96,13 @@ class Helper
      * All domains are added as subjectAltName. The first domain that fits into the common name (up to 64 characters)
      * becomes the common name, the only attribute of the subject. If none fits, the subject stays empty.
      *
-     * @param array $domains
-     * @param       $key
+     * @param string[] $domains
+     * @param OpenSSLAsymmetricKey|string $key the private key, PEM encoded if a string
      *
      * @return string
      * @throws CertificateSigningRequestException
      */
-    public static function getCsr(array $domains, $key): string
+    public static function getCsr(array $domains, OpenSSLAsymmetricKey|string $key): string
     {
         // ACME CAs only take the identifiers from the CSR, other subject attributes are ignored (RFC 8555, section 7.4)
         $subject = [];
@@ -144,11 +155,11 @@ class Helper
     /**
      * Make a safe base64 string
      *
-     * @param $data
+     * @param string $data
      *
      * @return string
      */
-    public static function toSafeString($data): string
+    public static function toSafeString(string $data): string
     {
         return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
     }
@@ -190,6 +201,7 @@ class Helper
      *
      * Only the required members of the key type are hashed, in lexicographic order.
      *
+     * @param array<string, mixed> $jwk
      * @throws GenericYaacException for unsupported key types
      */
     public static function getJwkThumbprint(array $jwk): string
@@ -216,7 +228,7 @@ class Helper
      * Get the key information
      *
      * @param OpenSSLAsymmetricKey $key
-     * @return array ["bits" => "int", "key" => "string", "rsa" => "array", "dsa" => "array", "dh" => "array", "ec" => "array", "type" => "int"]
+     * @return array<string, mixed> e.g. ["bits" => int, "key" => string, "rsa" => array, "ec" => array, "type" => int]
      * @throws OpensslKeyParsingException
      */
     public static function getKeyDetails(OpenSSLAsymmetricKey $key): array

@@ -90,6 +90,10 @@ Typical usage of the `Client` stays the same, but check the following breaking c
   `getFile()` and `getTxtRecord()` return `null` when the ACME server offers no such challenge (e.g. no HTTP-01
   challenge for wildcard domains). Replace checks like `=== false` with `=== null`; truthiness checks like
   `if ($authorization->getFile())` keep working.
+- **`Helper` methods have parameter types.** `toDer(string)`, `toSafeString(string)`,
+  `getCertExpiryDate(OpenSSLCertificate|string)` and `getCsr(array, OpenSSLAsymmetricKey|string)` declare the types
+  they always expected. `toDer()` now ignores the `-----BEGIN/END-----` lines wherever they are (v2 decoded the footer
+  into the DER when the PEM ended with a line break) and throws a `CertificateParsingException` for invalid base64.
 - **`validate()` throws a `ChallengeFailedException` when the validation failed.** v2 kept polling the invalid
   authorization until all attempts were used up and then returned `false`. `false` now only means that the
   authorization is still pending. The exception carries the reason reported by the CA (see

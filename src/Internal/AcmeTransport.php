@@ -42,6 +42,7 @@ final class AcmeTransport
     /**
      * The ACME directory, null until it was fetched on first use
      */
+    /** @var array<string, mixed>|null */
     private ?array $directories = null;
     private readonly ClientInterface $httpClient;
     private readonly RequestFactoryInterface $requestFactory;
@@ -174,6 +175,7 @@ final class AcmeTransport
      *
      * @throws AcmeException
      * @throws ClientExceptionInterface
+     * @return array<string, mixed>
      * @throws GenericYaacException when the directory is no JSON object
      */
     private function getDirectory(): array
@@ -196,7 +198,7 @@ final class AcmeTransport
      * Send a request to the LE API
      *
      * @param string $url
-     * @param array $payload
+     * @param array<string, string> $payload the JWS
      * @param string $method
      * @return ResponseInterface
      * @throws AcmeException
@@ -292,11 +294,11 @@ final class AcmeTransport
     /**
      * Get JWK envelope
      *
-     * @param $url
-     * @return array
+     * @param string $url
+     * @return array<string, mixed>
      * @throws FilesystemException|AcmeException|ClientExceptionInterface|OpensslKeyParsingException|GenericYaacException
      */
-    private function getJWK($url, AccountKeyInterface $accountKey): array
+    private function getJWK(string $url, AccountKeyInterface $accountKey): array
     {
         return [
             'alg' => $accountKey->getAlgorithm(),
@@ -309,13 +311,13 @@ final class AcmeTransport
     /**
      * Get KID envelope
      *
-     * @param $url
-     * @return array
+     * @param string $url
+     * @return array<string, mixed>
      * @throws AcmeException
      * @throws ClientExceptionInterface
      * @throws GenericYaacException
      */
-    private function getKID($url, AccountKeyInterface $accountKey, string $kid): array
+    private function getKID(string $url, AccountKeyInterface $accountKey, string $kid): array
     {
         return [
             "alg" => $accountKey->getAlgorithm(),
@@ -328,12 +330,12 @@ final class AcmeTransport
     /**
      * Transform the payload to the JWS format
      *
-     * @param $payload
-     * @param $url
-     * @return array
+     * @param mixed $payload
+     * @param string $url
+     * @return array{protected: string, payload: string, signature: string}
      * @throws FilesystemException|OpensslKeyParsingException|OpensslSignatureGenerationException|AcmeException|ClientExceptionInterface
      */
-    private function signPayloadJWK($payload, $url, AccountKeyInterface $accountKey): array
+    private function signPayloadJWK(mixed $payload, string $url, AccountKeyInterface $accountKey): array
     {
         $payload = is_array($payload) ? str_replace('\\/', '/', Helper::jsonEncode($payload)) : '';
         $payload = Helper::toSafeString($payload);
@@ -351,12 +353,12 @@ final class AcmeTransport
     /**
      * Transform the payload to the KID format
      *
-     * @param $payload
-     * @param $url
-     * @return array
+     * @param mixed $payload
+     * @param string $url
+     * @return array{protected: string, payload: string, signature: string}
      * @throws FilesystemException|OpensslKeyParsingException|OpensslSignatureGenerationException|AcmeException|ClientExceptionInterface
      */
-    private function signPayloadKid($payload, $url, AccountKeyInterface $accountKey, string $kid): array
+    private function signPayloadKid(mixed $payload, string $url, AccountKeyInterface $accountKey, string $kid): array
     {
         // null results in an empty payload (POST-as-GET)
         $payload = is_array($payload) || is_object($payload) ? str_replace('\\/', '/', Helper::jsonEncode($payload)) : '';

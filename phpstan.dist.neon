@@ -1,7 +1,4 @@
 # Static analysis of the library, run with: composer analyse
-includes:
-    - phpstan-baseline.neon
-
 parameters:
     level: 8
     paths:

@@ -13,7 +13,7 @@ class ChallengeFailedException extends ProblemException
 {
     /**
      * @param Challenge $challenge the challenge that was validated
-     * @param array $authorization the decoded authorization object returned by the ACME server
+     * @param array<string, mixed> $authorization the decoded authorization object returned by the ACME server
      */
     public function __construct(
         private readonly Challenge $challenge,
@@ -42,12 +42,18 @@ class ChallengeFailedException extends ProblemException
 
     /**
      * The decoded authorization object, including all challenges and their "validationRecord"
+     *
+     * @return array<string, mixed>
      */
     public function getAuthorizationData(): array
     {
         return $this->authorization;
     }
 
+    /**
+     * @param array<string, mixed> $authorization
+     * @return array<string, mixed>|null
+     */
     private static function findProblem(Challenge $challenge, array $authorization): ?array
     {
         $problem = null;

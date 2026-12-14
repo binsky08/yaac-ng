@@ -34,6 +34,7 @@ final class FilesystemAccountKey implements AccountKeyInterface
     }
 
     /**
+     * @return array{e: string, kty: string, n: string}
      * @throws FilesystemException|OpensslKeyParsingException
      */
     public function getJwk(): array

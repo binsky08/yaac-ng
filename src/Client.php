@@ -155,7 +155,7 @@ class Client
      * Only validates the configuration. The ACME directory, the account key and the account are loaded (or created)
      * on first use, call getAccount() to do so explicitly, e.g. to detect connection or account errors early.
      *
-     * @param array $config
+     * @param array<string, mixed> $config
      *
      * @type string $mode The mode for ACME (production / staging)
      * @type string $baseUriOverride A custom (directory) base URI to use for the ACME API (cannot be supplied when mode is set)
@@ -278,7 +278,7 @@ class Client
     /**
      * Create a new order
      *
-     * @param array $domains
+     * @param string[] $domains the domains of the certificate, the first one is used as common name if possible
      * @return Order
      * @throws FilesystemException
      * @throws GenericYaacException
@@ -488,7 +488,7 @@ class Client
      * the previous response asks for (at most $maxRetryAfter seconds), or $delay seconds without such a header.
      *
      * @param Order $order the finalized order
-     * @param array $data the decoded order object returned by the finalize request
+     * @param array<string, mixed> $data the decoded order object returned by the finalize request
      * @param ResponseInterface $response the response of the finalize request
      * @return string the certificate chain
      * @throws OrderFailedException when the order became invalid
@@ -599,9 +599,9 @@ class Client
      * Extension point: override it to add fields to the registration, e.g. an External Account Binding
      * (RFC 8555, section 7.3.4), which some CAs require, by extending the payload of parent::getNewAccountPayload().
      *
-     * @param array $accountJwk the public account key as JWK, e.g. the payload of an External Account Binding
+     * @param array<string, string> $accountJwk the public account key as JWK, e.g. the payload of an External Account Binding
      * @param string $newAccountUrl the URL the payload is sent to, e.g. the "url" of an External Account Binding
-     * @return array the payload, by default the contact and the agreement to the terms of service
+     * @return array<string, mixed> the payload, by default the contact and the agreement to the terms of service
      */
     protected function getNewAccountPayload(array $accountJwk, string $newAccountUrl): array
     {
@@ -641,7 +641,8 @@ class Client
             'account_key',
             AccountKeyInterface::class,
             fn() => new FilesystemAccountKey(
-                $this->filesystem,
+                // the constructor requires fs unless an account_key instance is given
+                $this->filesystem ?? throw new LogicException('No filesystem option supplied'),
                 $this->getOption('username'),
                 $this->getOption('basePath', 'le'),
                 $this->getOption('key_length', 4096)
@@ -792,12 +793,11 @@ class Client
     /**
      * Get a defined option
      *
-     * @param      $key
-     * @param null $default
-     *
-     * @return mixed|null
+     * @param string $key
+     * @param mixed $default returned if the option is not set or null
+     * @return mixed
      */
-    private function getOption($key, $default = null): mixed
+    private function getOption(string $key, mixed $default = null): mixed
     {
         if (isset($this->config[$key])) {
             return $this->config[$key];
@@ -810,8 +810,8 @@ class Client
      * Request an order resource and build an Order object from the response
      *
      * @param string $url the newOrder URL or the URL of an existing order (POST-as-GET)
-     * @param array|null $payload payload to sign, null for POST-as-GET
-     * @param array|null $domains domains of the order, taken from the response identifiers if omitted
+     * @param array<string, mixed>|null $payload payload to sign, null for POST-as-GET
+     * @param string[]|null $domains domains of the order, taken from the response identifiers if omitted
      * @return Order
      * @throws AcmeException
      * @throws ClientExceptionInterface

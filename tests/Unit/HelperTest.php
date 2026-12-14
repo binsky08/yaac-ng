@@ -138,20 +138,6 @@ final class HelperTest extends TestCase
         @Helper::getCsr(['example.org'], 'not a key');
     }
 
-    public function testGetCsrRemovesItsTemporaryFileWhenOpensslThrows(): void
-    {
-        $temporaryFiles = glob(sys_get_temp_dir() . '/yaac-csr*');
-
-        $thrown = null;
-        try {
-            Helper::getCsr(['example.org'], []);
-        } catch (\Throwable $thrown) {
-        }
-
-        self::assertInstanceOf(\ValueError::class, $thrown, 'openssl_csr_new() throws for a malformed key array');
-        self::assertSame($temporaryFiles, glob(sys_get_temp_dir() . '/yaac-csr*'), 'The OpenSSL config must be removed');
-    }
-
     public function testSplitChainFailsCleanlyWhenPcreFails(): void
     {
         $chain = TestCa::certificate();
@@ -251,6 +237,22 @@ final class HelperTest extends TestCase
         $csr = Helper::getCsr(['example.org'], Fixtures::rsaKey());
 
         self::assertSame(Helper::toDer($csr), Helper::toDer(str_replace("\n", "\r\n", $csr)));
+    }
+
+    public function testToDerIgnoresSurroundingWhitespace(): void
+    {
+        $csr = Helper::getCsr(['example.org'], Fixtures::rsaKey());
+
+        self::assertSame(Helper::toDer($csr), Helper::toDer("\n" . $csr . "\n"), 'The footer must not end up in the DER');
+        self::assertSame(Helper::toDer($csr), Helper::toDer(str_replace("\n", "\r\n", $csr) . "\r\n"));
+    }
+
+    public function testToDerRejectsInvalidBase64(): void
+    {
+        $this->expectException(CertificateParsingException::class);
+        $this->expectExceptionMessage('Invalid PEM data, the content is no valid base64');
+
+        Helper::toDer("-----BEGIN CERTIFICATE REQUEST-----\nnot base64!\n-----END CERTIFICATE REQUEST-----");
     }
 
     public function testGetCertExpiryDateReturnsNotAfter(): void

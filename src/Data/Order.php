@@ -13,12 +13,12 @@ class Order
 
     /**
      * Order constructor.
-     * @param array $domains
+     * @param string[] $domains
      * @param string $url
      * @param string $status
      * @param string $expiresAt
-     * @param array $identifiers
-     * @param array $authorizations
+     * @param array<array{type: string, value: string}> $identifiers
+     * @param string[] $authorizations the authorization URLs
      * @param string $finalizeURL
      * @param string $certificate for asynchronous order support
      * @throws GenericYaacException when the expiry date cannot be parsed
@@ -86,7 +86,7 @@ class Order
 
     /**
      * Returns domains as identifiers
-     * @return array
+     * @return array<array{type: string, value: string}>
      */
     public function getIdentifiers(): array
     {
@@ -113,7 +113,7 @@ class Order
 
     /**
      * Returns domains for the order
-     * @return array
+     * @return string[]
      */
     public function getDomains(): array
     {
