@@ -28,10 +28,10 @@ final class AuthorizationTest extends TestCase
     {
         $authorization = new Authorization('example.org', '2030-01-02T12:00:00Z', self::DIGEST);
 
-        self::assertFalse($authorization->getHttpChallenge());
-        self::assertFalse($authorization->getDnsChallenge());
-        self::assertFalse($authorization->getFile());
-        self::assertFalse($authorization->getTxtRecord());
+        self::assertNull($authorization->getHttpChallenge());
+        self::assertNull($authorization->getDnsChallenge());
+        self::assertNull($authorization->getFile());
+        self::assertNull($authorization->getTxtRecord());
     }
 
     public function testSelectsChallengesByType(): void

@@ -66,9 +66,9 @@ class Authorization
 
     /**
      * Return the HTTP challenge
-     * @return Challenge|bool
+     * @return Challenge|null null if the ACME server offers no HTTP-01 challenge, e.g. for wildcard domains
      */
-    public function getHttpChallenge(): Challenge|bool
+    public function getHttpChallenge(): ?Challenge
     {
         foreach ($this->getChallenges() as $challenge) {
             if ($challenge->getType() == Client::VALIDATION_HTTP) {
@@ -76,13 +76,14 @@ class Authorization
             }
         }
 
-        return false;
+        return null;
     }
 
     /**
-     * @return Challenge|bool
+     * Return the DNS challenge
+     * @return Challenge|null null if the ACME server offers no DNS-01 challenge
      */
-    public function getDnsChallenge(): Challenge|bool
+    public function getDnsChallenge(): ?Challenge
     {
         foreach ($this->getChallenges() as $challenge) {
             if ($challenge->getType() == Client::VALIDATION_DNS) {
@@ -90,37 +91,37 @@ class Authorization
             }
         }
 
-        return false;
+        return null;
     }
 
     /**
      * Return File object for the given challenge
-     * @return File|bool
+     * @return File|null null if the ACME server offers no HTTP-01 challenge, e.g. for wildcard domains
      */
-    public function getFile(): File|bool
+    public function getFile(): ?File
     {
         $challenge = $this->getHttpChallenge();
-        if ($challenge !== false) {
+        if ($challenge !== null) {
             return new File($challenge->getToken(), $challenge->getToken() . '.' . $this->digest);
         }
-        return false;
+        return null;
     }
 
     /**
      * Returns the DNS record object
      *
-     * @return Record|bool
+     * @return Record|null null if the ACME server offers no DNS-01 challenge
      */
-    public function getTxtRecord(): Record|bool
+    public function getTxtRecord(): ?Record
     {
         $challenge = $this->getDnsChallenge();
-        if ($challenge !== false) {
+        if ($challenge !== null) {
             $hash = hash('sha256', $challenge->getToken() . '.' . $this->digest, true);
             $value = Helper::toSafeString($hash);
             return new Record('_acme-challenge.' . $this->getDomain(), $value);
         }
 
-        return false;
+        return null;
     }
 
     /**

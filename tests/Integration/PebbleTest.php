@@ -140,7 +140,7 @@ final class PebbleTest extends TestCase
         self::assertCount(1, $authorizations);
         $authorization = $authorizations[0];
         self::assertSame($domain, $authorization->getDomain(), 'Wildcard authorizations are for the base domain');
-        self::assertFalse($authorization->getHttpChallenge(), 'Wildcards can only be validated via DNS-01');
+        self::assertNull($authorization->getHttpChallenge(), 'Wildcards can only be validated via DNS-01');
 
         $record = $authorization->getTxtRecord();
         self::assertSame('_acme-challenge.' . $domain, $record->getName());

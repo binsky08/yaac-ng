@@ -86,6 +86,10 @@ Typical usage of the `Client` stays the same, but check the following breaking c
   from the Let's Encrypt URL layout, which fails with other CAs. Passing anything but an absolute HTTP(S) URL now
   throws an `InvalidArgumentException`. Store `$order->getURL()` instead of `$order->getId()` to fetch the order
   again. The parameter was renamed from `$idOrUrl` to `$url`, which matters if you use named arguments.
+- **Missing challenges are `null` instead of `false`.** `Authorization::getHttpChallenge()`, `getDnsChallenge()`,
+  `getFile()` and `getTxtRecord()` return `null` when the ACME server offers no such challenge (e.g. no HTTP-01
+  challenge for wildcard domains). Replace checks like `=== false` with `=== null`; truthiness checks like
+  `if ($authorization->getFile())` keep working.
 - **`validate()` throws a `ChallengeFailedException` when the validation failed.** v2 kept polling the invalid
   authorization until all attempts were used up and then returned `false`. `false` now only means that the
   authorization is still pending. The exception carries the reason reported by the CA (see
