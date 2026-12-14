@@ -367,30 +367,6 @@ parameters:
 			path: src/Internal/AcmeTransport.php
 
 		-
-			message: '#^Cannot call method getContents\(\) on binsky\\yaac\\Data\\File\|null\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: src/SelfTest/SelfTester.php
-
-		-
-			message: '#^Cannot call method getFilename\(\) on binsky\\yaac\\Data\\File\|null\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: src/SelfTest/SelfTester.php
-
-		-
-			message: '#^Cannot call method getName\(\) on binsky\\yaac\\Data\\Record\|null\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: src/SelfTest/SelfTester.php
-
-		-
-			message: '#^Cannot call method getValue\(\) on binsky\\yaac\\Data\\Record\|null\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: src/SelfTest/SelfTester.php
-
-		-
 			message: '#^Parameter \#1 \$seconds of function sleep expects int, float given\.$#'
 			identifier: argument.type
 			count: 1

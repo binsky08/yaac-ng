@@ -17,6 +17,7 @@ interface SelfTestInterface
      *
      * @param Authorization $authorization provides the domain and the expected file (getFile())
      * @param int $maxAttempts how often to check before giving up
+     * @return bool false as well if the authorization has no HTTP-01 challenge (getFile() is null)
      */
     public function testHttp(Authorization $authorization, int $maxAttempts): bool;
 
@@ -25,6 +26,7 @@ interface SelfTestInterface
      *
      * @param Authorization $authorization provides the expected record (getTxtRecord())
      * @param int $maxAttempts how often to check before giving up
+     * @return bool false as well if the authorization has no DNS-01 challenge (getTxtRecord() is null)
      */
     public function testDns(Authorization $authorization, int $maxAttempts): bool;
 }

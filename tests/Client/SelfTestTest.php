@@ -4,6 +4,7 @@ namespace binsky\yaac\Tests\Client;
 
 use binsky\yaac\Client;
 use binsky\yaac\Data\Authorization;
+use binsky\yaac\Data\Challenge;
 use binsky\yaac\SelfTest\SelfTester;
 use binsky\yaac\SelfTest\SelfTestInterface;
 use binsky\yaac\Tests\Support\ClientTestCase;
@@ -151,6 +152,28 @@ final class SelfTestTest extends ClientTestCase
 
         self::assertFalse($client->selfTest($authorization, 'tls-alpn-01'));
         self::assertSame([], $this->web->requests);
+    }
+
+    public function testHttpSelfTestFailsWithoutHttpChallenge(): void
+    {
+        // like a wildcard authorization, which only offers DNS-01
+        $authorization = new Authorization('example.org', '2030-01-02T12:00:00Z', 'digest');
+        $authorization->addChallenge(new Challenge('https://acme.test/authz/1', Client::VALIDATION_DNS, 'pending', 'https://acme.test/chall/1', 'token'));
+
+        self::assertFalse($this->createClient()->selfTest($authorization, Client::VALIDATION_HTTP, 3));
+        self::assertSame([], $this->web->requests);
+    }
+
+    public function testDnsSelfTestFailsWithoutDnsChallenge(): void
+    {
+        $authorization = new Authorization('example.org', '2030-01-02T12:00:00Z', 'digest');
+        $authorization->addChallenge(new Challenge('https://acme.test/authz/1', Client::VALIDATION_HTTP, 'pending', 'https://acme.test/chall/1', 'token'));
+
+        $start = microtime(true);
+        self::assertFalse($this->createClient()->selfTest($authorization, Client::VALIDATION_DNS, 3));
+
+        self::assertSame([], $this->web->requests, 'No DNS-over-HTTPS request without a TXT record to look up');
+        self::assertLessThan(1.0, microtime(true) - $start, 'No waiting between attempts');
     }
 
     /**

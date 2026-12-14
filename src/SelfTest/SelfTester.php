@@ -55,18 +55,23 @@ final class SelfTester implements SelfTestInterface
      * Self HTTP test
      * @param Authorization $authorization
      * @param $maxAttempts
-     * @return bool
+     * @return bool false as well if the authorization has no HTTP-01 challenge, e.g. for wildcard domains
      */
     public function testHttp(Authorization $authorization, int $maxAttempts): bool
     {
+        $file = $authorization->getFile();
+        if ($file === null) {
+            return false;
+        }
+
         $url = 'http://' . $authorization->getDomain() . '/.well-known/acme-challenge/' .
-            $authorization->getFile()->getFilename();
+            $file->getFilename();
         do {
             $maxAttempts--;
             try {
                 $response = $this->sendSelfTestRequest($this->requestFactory->createRequest('GET', $url));
                 $contents = (string)$response->getBody();
-                if ($response->getStatusCode() === 200 && $contents == $authorization->getFile()->getContents()) {
+                if ($response->getStatusCode() === 200 && $contents == $file->getContents()) {
                     return true;
                 }
             } catch (ClientExceptionInterface $e) {
@@ -81,14 +86,19 @@ final class SelfTester implements SelfTestInterface
      * Self DNS test client that uses Cloudflare's DNS API
      * @param Authorization $authorization
      * @param $maxAttempts
-     * @return bool
+     * @return bool false as well if the authorization has no DNS-01 challenge
      * @throws ClientExceptionInterface
      */
     public function testDns(Authorization $authorization, int $maxAttempts): bool
     {
+        $record = $authorization->getTxtRecord();
+        if ($record === null) {
+            return false;
+        }
+
         $url = 'https://cloudflare-dns.com/dns-query?' . http_build_query(
                 [
-                    'name' => $authorization->getTxtRecord()->getName(),
+                    'name' => $record->getName(),
                     'type' => 'TXT',
                 ],
                 '',
@@ -104,7 +114,7 @@ final class SelfTester implements SelfTestInterface
             $data = json_decode((string)$response->getBody(), true);
             if (isset($data['Answer'])) {
                 foreach ($data['Answer'] as $result) {
-                    if (trim($result['data'], "\"") == $authorization->getTxtRecord()->getValue()) {
+                    if (trim($result['data'], "\"") == $record->getValue()) {
                         return true;
                     }
                 }
