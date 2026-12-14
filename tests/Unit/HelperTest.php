@@ -3,6 +3,7 @@
 namespace binsky\yaac\Tests\Unit;
 
 use binsky\yaac\Exceptions\CertificateParsingException;
+use binsky\yaac\Exceptions\GenericYaacException;
 use binsky\yaac\Helper;
 use binsky\yaac\Tests\Support\Der;
 use binsky\yaac\Tests\Support\Fixtures;
@@ -31,6 +32,50 @@ final class HelperTest extends TestCase
                 "\x03\xec\xff\xf0\x00\x00\x01\x01\xff\xff\xff\xfe",
                 'A-z_8AAAAQH____-',
             ],
+        ];
+    }
+
+    public function testJwkThumbprintMatchesRfc7638Example(): void
+    {
+        $jwk = [
+            'kty' => 'RSA',
+            'n' => '0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPeb'
+                . 'WKRXjBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQ'
+                . 'MicAtaSqzs8KJZgnYb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2Nc'
+                . 'Rwr3XPksINHaQ-G_xBniIqbw0Ls1jF44-csFCur-kEgU8awapJzKnqDKgw',
+            'e' => 'AQAB',
+            'alg' => 'RS256',
+            'kid' => '2011-04-29',
+        ];
+
+        self::assertSame('NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs', Helper::getJwkThumbprint($jwk));
+    }
+
+    public function testJwkThumbprintOfEcKeysUsesTheRequiredMembersInLexicographicOrder(): void
+    {
+        $jwk = ['y' => 'y-value', 'x' => 'x-value', 'kty' => 'EC', 'crv' => 'P-256', 'kid' => 'ignored'];
+
+        self::assertSame(
+            Fixtures::base64UrlEncode(hash('sha256', '{"crv":"P-256","kty":"EC","x":"x-value","y":"y-value"}', true)),
+            Helper::getJwkThumbprint($jwk)
+        );
+    }
+
+    #[DataProvider('invalidJwkProvider')]
+    public function testJwkThumbprintRejectsInvalidJwks(array $jwk, string $message): void
+    {
+        $this->expectException(GenericYaacException::class);
+        $this->expectExceptionMessage($message);
+
+        Helper::getJwkThumbprint($jwk);
+    }
+
+    public static function invalidJwkProvider(): array
+    {
+        return [
+            'unsupported key type' => [['kty' => 'oct', 'k' => 'secret'], 'Unsupported JWK key type for the thumbprint'],
+            'missing key type' => [['n' => 'n', 'e' => 'e'], 'Unsupported JWK key type for the thumbprint'],
+            'missing member' => [['kty' => 'RSA', 'n' => 'n'], 'The JWK is missing the "e" member'],
         ];
     }
 

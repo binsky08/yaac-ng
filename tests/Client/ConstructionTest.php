@@ -62,6 +62,14 @@ final class ConstructionTest extends ClientTestCase
                 'The http_timeout option must be a positive number of seconds',
             ],
             ...self::invalidUserAgents($fs),
+            'account_key of the wrong type' => [
+                ['username' => self::USERNAME, 'fs' => $fs, 'account_key' => 'account.pem'],
+                'The account_key option must implement binsky\yaac\AccountKey\AccountKeyInterface or be a Closure returning one',
+            ],
+            'account_key Closure without filesystem for the default key' => [
+                ['username' => self::USERNAME, 'account_key' => static fn($key) => $key],
+                'No filesystem option supplied',
+            ],
         ];
     }
 

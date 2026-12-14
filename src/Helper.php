@@ -4,6 +4,7 @@ namespace binsky\yaac;
 
 use binsky\yaac\Exceptions\CertificateParsingException;
 use binsky\yaac\Exceptions\CertificateSigningRequestException;
+use binsky\yaac\Exceptions\GenericYaacException;
 use binsky\yaac\Exceptions\OpensslKeyParsingException;
 use DateTime;
 use OpenSSLAsymmetricKey;
@@ -136,6 +137,33 @@ class Helper
     public static function toSafeString($data): string
     {
         return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
+    }
+
+    /**
+     * The JWK thumbprint (RFC 7638), base64url encoded, used in the key authorizations of the challenges
+     *
+     * Only the required members of the key type are hashed, in lexicographic order.
+     *
+     * @throws GenericYaacException for unsupported key types
+     */
+    public static function getJwkThumbprint(array $jwk): string
+    {
+        $required = match ($jwk['kty'] ?? null) {
+            'RSA' => ['e', 'kty', 'n'],
+            'EC' => ['crv', 'kty', 'x', 'y'],
+            'OKP' => ['crv', 'kty', 'x'],
+            default => throw new GenericYaacException('Unsupported JWK key type for the thumbprint'),
+        };
+
+        $members = [];
+        foreach ($required as $member) {
+            if (!is_string($jwk[$member] ?? null)) {
+                throw new GenericYaacException(sprintf('The JWK is missing the "%s" member', $member));
+            }
+            $members[$member] = $jwk[$member];
+        }
+
+        return self::toSafeString(hash('sha256', json_encode($members, JSON_UNESCAPED_SLASHES), true));
     }
 
     /**

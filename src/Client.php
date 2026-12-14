@@ -2,6 +2,7 @@
 
 namespace binsky\yaac;
 
+use binsky\yaac\AccountKey\AccountKeyInterface;
 use binsky\yaac\AccountKey\FilesystemAccountKey;
 use binsky\yaac\Data\Account;
 use binsky\yaac\Data\Authorization;
@@ -16,6 +17,7 @@ use binsky\yaac\Exceptions\GenericYaacException;
 use binsky\yaac\Exceptions\OpensslKeyParsingException;
 use binsky\yaac\Exceptions\OrderFailedException;
 use binsky\yaac\Exceptions\OpensslSignatureGenerationException;
+use Closure;
 use DateTime;
 use DateTimeInterface;
 use DateTimeZone;
@@ -140,8 +142,15 @@ class Client
      * The account, null until it was registered (or looked up) on first use
      */
     protected ?Account $account = null;
-    protected FilesystemAccountKey $accountKey;
-    protected Filesystem $filesystem;
+    /**
+     * The account key, null until it was created on first use
+     */
+    private ?AccountKeyInterface $accountKey = null;
+    /**
+     * JWK thumbprint of the account key, null until it was computed on first use
+     */
+    private ?string $thumbprint = null;
+    protected ?Filesystem $filesystem = null;
     /**
      * The ACME directory, null until it was fetched on first use
      */
@@ -163,8 +172,10 @@ class Client
      *
      * @type string $mode The mode for ACME (production / staging)
      * @type string $baseUriOverride A custom (directory) base URI to use for the ACME API (cannot be supplied when mode is set)
-     * @type Filesystem $fs Filesystem for storage of static data
+     * @type Filesystem $fs Filesystem for storage of the account key (not needed when an account_key instance is given)
      * @type string $basePath The base path for the filesystem (used to store account information and csr / keys
+     * @type AccountKeyInterface|Closure $account_key The account key (defaults to a FilesystemAccountKey in fs), or a
+     * Closure that receives the default account key and returns the one to use, e.g. a decorator of it
      * @type string $username The acme username
      * @type string $source_ip The source IP the default Guzzle client binds to (defaults to the OS default),
      * has no effect on a supplied http_client
@@ -203,9 +214,18 @@ class Client
             throw new LogicException('The http_timeout option must be a positive number of seconds');
         }
 
+        $accountKey = $this->getOption('account_key');
+        if ($accountKey !== null && !$accountKey instanceof AccountKeyInterface && !$accountKey instanceof Closure) {
+            throw new LogicException(sprintf(
+                'The account_key option must implement %s or be a Closure returning one',
+                AccountKeyInterface::class
+            ));
+        }
+
         if ($this->getOption('fs', false)) {
             $this->filesystem = $this->getOption('fs');
-        } else {
+        } elseif (!$accountKey instanceof AccountKeyInterface) {
+            // only the default account key is stored in the filesystem
             throw new LogicException('No filesystem option supplied');
         }
 
@@ -216,13 +236,6 @@ class Client
         if ($this->getOption('baseUriOverride', false) && $this->getOption('mode', false)) {
             throw new \LogicException('Both baseUri and mode cannot be supplied simultaneously.');
         }
-
-        $this->accountKey = new FilesystemAccountKey(
-            $this->filesystem,
-            $this->getOption('username'),
-            $this->getOption('basePath', 'le'),
-            $this->getOption('key_length', 4096)
-        );
     }
 
     /**
@@ -319,7 +332,7 @@ class Client
         foreach ($order->getAuthorizationURLs() as $authorizationURL) {
             $response = $this->signedRequest($authorizationURL, null);
             $data = json_decode((string)$response->getBody(), true);
-            $authorization = new Authorization($data['identifier']['value'], $data['expires'], $this->accountKey->getDigest());
+            $authorization = new Authorization($data['identifier']['value'], $data['expires'], $this->getThumbprint());
 
             foreach ($data['challenges'] as $challengeData) {
                 // challenges without a token (e.g. dns-persist-01) are not supported, skip them
@@ -629,6 +642,66 @@ class Client
         $this->account ??= $this->registerAccount();
 
         return $this->account->getAccountURL();
+    }
+
+    /**
+     * Returns the account key, created from the account_key option on first use
+     *
+     * @throws LogicException when an account_key Closure does not return an AccountKeyInterface
+     */
+    private function getAccountKey(): AccountKeyInterface
+    {
+        return $this->accountKey ??= $this->resolveComponent(
+            'account_key',
+            AccountKeyInterface::class,
+            fn() => new FilesystemAccountKey(
+                $this->filesystem,
+                $this->getOption('username'),
+                $this->getOption('basePath', 'le'),
+                $this->getOption('key_length', 4096)
+            )
+        );
+    }
+
+    /**
+     * JWK thumbprint of the account key, part of the key authorizations of the challenges
+     *
+     * @throws GenericYaacException
+     */
+    private function getThumbprint(): string
+    {
+        return $this->thumbprint ??= Helper::getJwkThumbprint($this->getAccountKey()->getJwk());
+    }
+
+    /**
+     * Resolves a replaceable component from its option
+     *
+     * The option holds either an instance of the component, or a Closure receiving the default instance and returning
+     * the one to use (e.g. a decorator of it). Without the option, the default is used.
+     *
+     * @template T of object
+     * @param string $option
+     * @param class-string<T> $interface
+     * @param Closure(): T $createDefault
+     * @return T
+     * @throws LogicException when the Closure does not return an instance of $interface
+     */
+    private function resolveComponent(string $option, string $interface, Closure $createDefault): object
+    {
+        $value = $this->getOption($option);
+        if ($value instanceof $interface) {
+            return $value;
+        }
+        if (!$value instanceof Closure) {
+            return $createDefault();
+        }
+
+        $component = $value($createDefault());
+        if (!$component instanceof $interface) {
+            throw new LogicException(sprintf('The %s Closure must return an implementation of %s', $option, $interface));
+        }
+
+        return $component;
     }
 
     private function accountFromResponse(ResponseInterface $response, string $url): Account
@@ -1088,8 +1161,8 @@ class Client
     protected function getJWK($url): array
     {
         return [
-            'alg' => 'RS256',
-            'jwk' => $this->accountKey->getJWKHeader(),
+            'alg' => $this->getAccountKey()->getAlgorithm(),
+            'jwk' => $this->getAccountKey()->getJwk(),
             'nonce' => $this->getNonce(),
             'url' => $url
         ];
@@ -1107,7 +1180,7 @@ class Client
     protected function getKID($url): array
     {
         return [
-            "alg" => "RS256",
+            "alg" => $this->getAccountKey()->getAlgorithm(),
             "kid" => $this->getAccountUrl(),
             "nonce" => $this->getNonce(),
             "url" => $url
@@ -1128,11 +1201,7 @@ class Client
         $payload = Helper::toSafeString($payload);
         $protected = Helper::toSafeString(json_encode($this->getJWK($url)));
 
-        $result = openssl_sign($protected . '.' . $payload, $signature, $this->accountKey->getAccountKey(), "SHA256");
-
-        if ($result === false) {
-            throw new OpensslSignatureGenerationException('Could not sign');
-        }
+        $signature = $this->getAccountKey()->sign($protected . '.' . $payload);
 
         return [
             'protected' => $protected,
@@ -1156,10 +1225,7 @@ class Client
         $payload = Helper::toSafeString($payload);
         $protected = Helper::toSafeString(json_encode($this->getKID($url)));
 
-        $result = openssl_sign($protected . '.' . $payload, $signature, $this->accountKey->getAccountKey(), "SHA256");
-        if ($result === false) {
-            throw new OpensslSignatureGenerationException('Could not sign');
-        }
+        $signature = $this->getAccountKey()->sign($protected . '.' . $payload);
 
         return [
             'protected' => $protected,

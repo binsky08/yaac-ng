@@ -3,6 +3,7 @@
 namespace binsky\yaac\AccountKey;
 
 use binsky\yaac\Exceptions\OpensslKeyParsingException;
+use binsky\yaac\Exceptions\OpensslSignatureGenerationException;
 use binsky\yaac\Helper;
 use League\Flysystem\Filesystem;
 use League\Flysystem\FilesystemException;
@@ -12,11 +13,11 @@ use OpenSSLAsymmetricKey;
  * The RSA account key, stored in a Flysystem filesystem at <basePath>/<username>/account.pem
  *
  * The key is loaded on first use, or generated and stored if there is none yet.
+ * This is the default account key of the Client, configured by its fs, basePath, username and key_length options.
  */
-final class FilesystemAccountKey
+final class FilesystemAccountKey implements AccountKeyInterface
 {
     private OpenSSLAsymmetricKey $accountKey;
-    private string $digest;
 
     public function __construct(
         private readonly Filesystem $filesystem,
@@ -27,15 +28,54 @@ final class FilesystemAccountKey
     {
     }
 
+    public function getAlgorithm(): string
+    {
+        return 'RS256';
+    }
+
+    /**
+     * @throws FilesystemException|OpensslKeyParsingException
+     */
+    public function getJwk(): array
+    {
+        return [
+            'e' => Helper::toSafeString(Helper::getKeyDetails($this->getAccountKey())['rsa']['e']),
+            'kty' => 'RSA',
+            'n' => Helper::toSafeString(Helper::getKeyDetails($this->getAccountKey())['rsa']['n']),
+        ];
+    }
+
+    /**
+     * @throws FilesystemException|OpensslKeyParsingException|OpensslSignatureGenerationException
+     */
+    public function sign(string $data): string
+    {
+        if (!openssl_sign($data, $signature, $this->getAccountKey(), OPENSSL_ALGO_SHA256)) {
+            throw new OpensslSignatureGenerationException('Could not sign');
+        }
+
+        return $signature;
+    }
+
+    /**
+     * The path of the key in the filesystem
+     */
+    public function getPath(): string
+    {
+        $userDirectory = preg_replace('/[^a-z0-9]+/', '-', strtolower($this->username));
+
+        return $this->basePath . DIRECTORY_SEPARATOR . $userDirectory . DIRECTORY_SEPARATOR . 'account.pem';
+    }
+
     /**
      * Get the account key, generating and storing a new one on first use if there is none yet
      *
      * @throws FilesystemException|OpensslKeyParsingException
      */
-    public function getAccountKey(): OpenSSLAsymmetricKey
+    private function getAccountKey(): OpenSSLAsymmetricKey
     {
         if (!isset($this->accountKey)) {
-            $path = $this->getPath('account.pem');
+            $path = $this->getPath();
             if (!$this->filesystem->has($path)) {
                 $this->filesystem->write($path, Helper::getNewKey($this->keyLength));
             }
@@ -48,48 +88,5 @@ final class FilesystemAccountKey
         }
 
         return $this->accountKey;
-    }
-
-    /**
-     * Get the header
-     *
-     * @return array
-     * @throws FilesystemException|OpensslKeyParsingException
-     */
-    public function getJWKHeader(): array
-    {
-        return [
-            'e' => Helper::toSafeString(Helper::getKeyDetails($this->getAccountKey())['rsa']['e']),
-            'kty' => 'RSA',
-            'n' => Helper::toSafeString(Helper::getKeyDetails($this->getAccountKey())['rsa']['n']),
-        ];
-    }
-
-    /**
-     * Get key fingerprint
-     *
-     * @return string
-     * @throws FilesystemException|OpensslKeyParsingException
-     */
-    public function getDigest(): string
-    {
-        if (empty($this->digest)) {
-            $this->digest = Helper::toSafeString(hash('sha256', json_encode($this->getJWKHeader()), true));
-        }
-
-        return $this->digest;
-    }
-
-    /**
-     * Get a formatted path
-     *
-     * @param string|null $path
-     * @return string
-     */
-    private function getPath(string|null $path = null): string
-    {
-        $userDirectory = preg_replace('/[^a-z0-9]+/', '-', strtolower($this->username));
-
-        return $this->basePath . DIRECTORY_SEPARATOR . $userDirectory . ($path === null ? '' : DIRECTORY_SEPARATOR . $path);
     }
 }

@@ -67,9 +67,11 @@ Typical usage of the `Client` stays the same, but check the following breaking c
   that overrides it must declare it `public` as well. Signed requests are sent through the new `signedRequest()`,
   which signs the payload itself, so `orderFromRequest()` now expects the unsigned payload (`null` for POST-as-GET)
   instead of the result of `signPayloadKid()`. The protected methods `init()`, `loadKeys()` and `tosAgree()` and the
-  unused `$privateKeyDetails` property were removed: the directory is loaded by `getDirectory()`, the account key by
-  `getAccountKey()` and the account is registered by `registerAccount()`, each on first use. `$account` and
-  `$directories` are `null` until then.
+  unused `$privateKeyDetails` property were removed: the directory is loaded by `getDirectory()` and the account is
+  registered by `registerAccount()`, each on first use. `$account` and `$directories` are `null` until then. The
+  account key handling (`getAccountKey()`, `getJWKHeader()`, `getDigest()`, `getPath()`, `getFilesystem()`) moved
+  into `binsky\yaac\AccountKey\FilesystemAccountKey`; to change it, pass the new `account_key` option (see
+  [Use your own account key](#use-your-own-account-key)).
 - **The HTTP self-test is stricter:** the challenge file must be served with status `200`, and up to 10 redirects
   are followed by the library itself (previously Guzzle's default of 5).
 - **`source_ip` now takes effect.** v2 passed it as Guzzle 3 `curl.options`, which Guzzle 6 and newer silently
@@ -172,6 +174,44 @@ As RFC 8555 requires, every ACME request carries a `User-Agent` naming this libr
 e.g. `yaac-ng/3.0.0 PHP/8.4 GuzzleHttp/7` (the HTTP client is only named if it is a Guzzle client). To identify your
 application as well, pass its name and version as `user_agent` option, e.g. `'user_agent' => 'my-app/1.2'`, which is
 sent in front of it: `my-app/1.2 yaac-ng/3.0.0 PHP/8.4 GuzzleHttp/7`.
+
+
+### Use your own account key
+
+By default, the account key is an RSA key stored in the filesystem at `<basePath>/<username>/account.pem`
+(`binsky\yaac\AccountKey\FilesystemAccountKey`), generated on first use. To keep it elsewhere, e.g. in an HSM, a KMS
+or Vault, implement `binsky\yaac\AccountKey\AccountKeyInterface` and pass it as `account_key` option. The `fs` option
+is not needed then:
+
+```php
+use binsky\yaac\AccountKey\AccountKeyInterface;
+
+class VaultAccountKey implements AccountKeyInterface
+{
+    public function getAlgorithm(): string { return 'RS256'; }  // JWS algorithm of the signatures
+    public function getJwk(): array { /* public key as JWK: e, kty, n */ }
+    public function sign(string $data): string { /* raw RS256 signature */ }
+}
+
+$client = new Client([
+    'username'    => 'example@example.org',
+    'mode'        => Client::MODE_STAGING,
+    'account_key' => new VaultAccountKey(),
+]);
+```
+
+To change the behaviour of the default account key instead, pass a Closure. It receives the default account key and
+returns the one to use, e.g. a decorator that logs every signature:
+
+```php
+$client = new Client([
+    'username'    => 'example@example.org',
+    'fs'          => $filesystem,
+    'account_key' => fn(AccountKeyInterface $default) => new LoggingAccountKey($default, $logger),
+]);
+```
+
+The account belongs to the public key: another key means another ACME account.
 
 
 ### Error handling

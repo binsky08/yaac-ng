@@ -1,0 +1,7 @@
+# Commits that only move code between files, without changing it.
+# GitHub skips them in its blame view, locally run:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# To follow lines moved into another file, use `git blame -C -C -C <file>`.
+
+# move the account key handling from Client into FilesystemAccountKey
+31888ff58f5c38e2990ab08e706e0badbcca2983
