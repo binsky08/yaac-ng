@@ -66,6 +66,10 @@ Typical usage of the `Client` stays the same, but check the following breaking c
 - **`source_ip` now takes effect.** v2 passed it as Guzzle 3 `curl.options`, which Guzzle 6 and newer silently
   ignore. The default Guzzle client now really binds to the given address, so make sure it is a local address of
   the host. It has no effect when you supply your own `http_client`.
+- **The default ACME client has timeouts.** v2 waited forever for an unresponsive ACME server. Now a request fails
+  with a `Psr\Http\Client\ClientExceptionInterface` after 120 seconds, or after 10 seconds without connection. If
+  your CA finalizes orders synchronously and takes even longer to issue a certificate, raise the timeout with the
+  new `http_timeout` option.
 - **`getOrder()` only accepts the order URL.** v2 also accepted an order ID, printed a warning and guessed the URL
   from the Let's Encrypt URL layout, which fails with other CAs. Passing anything but an absolute HTTP(S) URL now
   throws an `InvalidArgumentException`. Store `$order->getURL()` instead of `$order->getId()` to fetch the order
@@ -140,8 +144,10 @@ $client = new Client([
 ]);
 ```
 
-Every option is optional. Without `http_client`, the `source_ip` option makes the default Guzzle client bind to the
-given local IP address. Without `self_test_http_client`, the self-tests use Guzzle clients with short timeouts, that
+Every option is optional. Without `http_client`, a Guzzle client with a timeout of 120 seconds per request and
+10 seconds to connect is used. The `http_timeout` option changes the timeout per request (e.g. `'http_timeout' => 300`
+for a CA that takes even longer to issue a certificate synchronously), and the `source_ip` option makes the client
+bind to the given local IP address. Without `self_test_http_client`, the self-tests use Guzzle clients with short timeouts, that
 accept any certificate when a challenge URL redirects to HTTPS (like Let's Encrypt does). Redirects are followed by
 the library itself, so the supplied client does not need to follow them.
 

@@ -46,6 +46,18 @@ final class ConstructionTest extends ClientTestCase
                 ],
                 'Both baseUri and mode cannot be supplied simultaneously.',
             ],
+            'zero http_timeout' => [
+                ['username' => self::USERNAME, 'fs' => $fs, 'http_timeout' => 0],
+                'The http_timeout option must be a positive number of seconds',
+            ],
+            'negative http_timeout' => [
+                ['username' => self::USERNAME, 'fs' => $fs, 'http_timeout' => -1.5],
+                'The http_timeout option must be a positive number of seconds',
+            ],
+            'http_timeout as string' => [
+                ['username' => self::USERNAME, 'fs' => $fs, 'http_timeout' => '60'],
+                'The http_timeout option must be a positive number of seconds',
+            ],
         ];
     }
 

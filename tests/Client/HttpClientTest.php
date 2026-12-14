@@ -110,6 +110,43 @@ final class HttpClientTest extends ClientTestCase
         self::assertArrayNotHasKey('stream_context', $default->getConfig());
     }
 
+    public function testDefaultHttpClientHasTimeouts(): void
+    {
+        $default = $this->createClient()->defaultHttpClient();
+
+        self::assertSame(120, $default->getConfig('timeout'));
+        self::assertSame(10, $default->getConfig('connect_timeout'));
+    }
+
+    #[DataProvider('httpTimeoutProvider')]
+    public function testHttpTimeoutOptionSetsTheTimeoutOfTheDefaultHttpClient(
+        int|float $timeout,
+        int|float $connectTimeout
+    ): void
+    {
+        $default = $this->createClient(['http_timeout' => $timeout])->defaultHttpClient();
+
+        self::assertSame($timeout, $default->getConfig('timeout'));
+        self::assertSame($connectTimeout, $default->getConfig('connect_timeout'));
+    }
+
+    public static function httpTimeoutProvider(): array
+    {
+        return [
+            'longer' => [300, 10],
+            'fractions of seconds' => [12.5, 10],
+            'shorter than the connect timeout' => [5, 5],
+        ];
+    }
+
+    public function testTimeoutsAreKeptWhenBindingToTheSourceIp(): void
+    {
+        $default = $this->createClient(['source_ip' => '192.0.2.10', 'http_timeout' => 60])->defaultHttpClient();
+
+        self::assertSame(60, $default->getConfig('timeout'));
+        self::assertSame(Client::HTTP_CONNECT_TIMEOUT, $default->getConfig('connect_timeout'));
+    }
+
     #[DataProvider('sourceIpProvider')]
     public function testDefaultHttpClientBindsToTheSourceIp(string $sourceIp, string $bindTo): void
     {

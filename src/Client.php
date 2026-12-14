@@ -77,6 +77,20 @@ class Client
     const RETRY_AFTER_MAX_SECONDS = 30;
 
     /**
+     * Default for the seconds the default HTTP client waits for an ACME response, including the time to connect,
+     * see the http_timeout option
+     *
+     * Generous, since a CA that finalizes orders synchronously (unusual; may a private one) only responds
+     * once the certificate is issued, and a finalization aborted by the client cannot be resumed.
+     */
+    const HTTP_TIMEOUT = 120;
+
+    /**
+     * Seconds the default HTTP client waits for the connection to the ACME server, at most http_timeout
+     */
+    const HTTP_CONNECT_TIMEOUT = 10;
+
+    /**
      * How often a request rejected because of its nonce is retried with a fresh nonce
      */
     const BAD_NONCE_RETRIES = 3;
@@ -140,6 +154,8 @@ class Client
      * @type string $username The acme username
      * @type string $source_ip The source IP the default Guzzle client binds to (defaults to the OS default),
      * has no effect on a supplied http_client
+     * @type int|float $http_timeout Seconds the default Guzzle client waits for an ACME response (defaults to HTTP_TIMEOUT),
+     * has no effect on a supplied http_client
      * @type ClientInterface $http_client PSR-18 client for the ACME API (defaults to Guzzle)
      * @type ClientInterface $self_test_http_client PSR-18 client for the HTTP and DNS self-tests (defaults to Guzzle
      * clients with timeouts, ignoring invalid certificates of the HTTP challenge web server)
@@ -162,6 +178,11 @@ class Client
             if ($this->getOption($option) !== null && !$this->getOption($option) instanceof $interface) {
                 throw new LogicException(sprintf('The %s option must implement %s', $option, $interface));
             }
+        }
+
+        $timeout = $this->getOption('http_timeout');
+        if ($timeout !== null && (!(is_int($timeout) || is_float($timeout)) || $timeout <= 0)) {
+            throw new LogicException('The http_timeout option must be a positive number of seconds');
         }
 
         if ($this->getOption('fs', false)) {
@@ -589,7 +610,12 @@ class Client
      */
     protected function createDefaultHttpClient(): ClientInterface
     {
-        $config = [];
+        // without timeouts, an unresponsive ACME server would block the calling process forever
+        $timeout = $this->getOption('http_timeout', self::HTTP_TIMEOUT);
+        $config = [
+            'timeout' => $timeout,
+            'connect_timeout' => min(self::HTTP_CONNECT_TIMEOUT, $timeout),
+        ];
         $sourceIp = $this->getOption('source_ip', false);
         if ($sourceIp !== false) {
             // the cURL handler is used if ext-curl is available, otherwise the stream handler
