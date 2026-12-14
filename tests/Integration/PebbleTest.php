@@ -239,7 +239,12 @@ final class PebbleTest extends TestCase
             self::assertRetriedWithTheNonceOfTheRejection($rejected, $retry);
             // the retry may be rejected again by chance, then it is checked as the next rejection
             if (!in_array($retry, array_column($rejections, 'rejected'), true)) {
-                self::assertSame(200, $retry['response']->getStatusCode(), 'Pebble must accept the nonce it offered');
+                // 201 if the rejected request was the registration (newAccount) or newOrder
+                self::assertContains(
+                    $retry['response']->getStatusCode(),
+                    [200, 201],
+                    'Pebble must accept the nonce it offered'
+                );
             }
         }
     }
