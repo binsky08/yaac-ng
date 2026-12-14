@@ -67,12 +67,17 @@ final class PebbleTest extends TestCase
 
     public function testRegistersAndReusesAccount(): void
     {
-        $first = $this->createClient()->getAccount();
+        $client = $this->createClient();
+        $first = $client->getAccount();
         $second = $this->createClient()->getAccount();
+        // fetches the account data with POST-as-GET
+        $refreshed = $client->getAccount();
 
         self::assertTrue($first->isValid());
         self::assertStringStartsWith('https://', $first->getAccountURL());
         self::assertSame($first->getAccountURL(), $second->getAccountURL(), 'The stored account key must be reused');
+        self::assertSame($first->getAccountURL(), $refreshed->getAccountURL());
+        self::assertTrue($refreshed->isValid());
     }
 
     public function testIssuesCertificateUsingHttp01(): void

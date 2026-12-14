@@ -136,11 +136,16 @@ class Client
      * Nonce of the last ACME response, empty if it was used already or the response did not contain one
      */
     protected string $nonce = '';
-    protected Account $account;
-    protected array $privateKeyDetails;
+    /**
+     * The account, null until it was registered (or looked up) on first use
+     */
+    protected ?Account $account = null;
     protected OpenSSLAsymmetricKey $accountKey;
     protected Filesystem $filesystem;
-    protected array $directories = [];
+    /**
+     * The ACME directory, null until it was fetched on first use
+     */
+    protected ?array $directories = null;
     protected array $header = [];
     protected string $digest;
     protected ClientInterface $httpClient;
@@ -151,6 +156,9 @@ class Client
 
     /**
      * Client constructor.
+     *
+     * Only validates the configuration. The ACME directory, the account key and the account are loaded (or created)
+     * on first use, call getAccount() to do so explicitly, e.g. to detect connection or account errors early.
      *
      * @param array $config
      *
@@ -173,13 +181,7 @@ class Client
      * @type bool $allow_chain_without_intermediate accept certificate chains without intermediate certificate, for
      * private CAs that issue certificates directly from their root (defaults to false)
      *
-     * @throws AcmeException
-     * @throws ClientExceptionInterface
-     * @throws FilesystemException
-     * @throws GenericYaacException
-     * @throws OpensslKeyParsingException
-     * @throws OpensslSignatureGenerationException
-     * @throws LogicException
+     * @throws LogicException when the configuration is invalid
      */
     public function __construct(protected array $config = [])
     {
@@ -215,8 +217,6 @@ class Client
         if ($this->getOption('baseUriOverride', false) && $this->getOption('mode', false)) {
             throw new \LogicException('Both baseUri and mode cannot be supplied simultaneously.');
         }
-
-        $this->init();
     }
 
     /**
@@ -552,7 +552,10 @@ class Client
     }
 
     /**
-     * Return LE account information
+     * Return the ACME account
+     *
+     * The first call registers the account, agreeing to the terms of service, or looks up the existing account of the
+     * account key, which is generated and stored if there is none yet. Further calls fetch the current account data.
      *
      * @return Account
      * @throws FilesystemException
@@ -564,20 +567,73 @@ class Client
      */
     public function getAccount(): Account
     {
+        if ($this->account === null) {
+            $this->account = $this->registerAccount();
+        } else {
+            $url = $this->account->getAccountURL();
+            $this->account = $this->accountFromResponse($this->signedRequest($url, null), $url);
+        }
+
+        return $this->account;
+    }
+
+    /**
+     * Register the account, or look up the existing account of the account key (RFC 8555, section 7.3)
+     *
+     * @throws FilesystemException
+     * @throws GenericYaacException when the ACME server does not return the account URL
+     * @throws AcmeException
+     * @throws ClientExceptionInterface
+     * @throws OpensslKeyParsingException
+     * @throws OpensslSignatureGenerationException
+     */
+    protected function registerAccount(): Account
+    {
         $response = $this->signedRequest(
             $this->getUrl(self::DIRECTORY_NEW_ACCOUNT),
-            ['onlyReturnExisting' => true],
+            [
+                'contact' => [
+                    'mailto:' . $this->getOption('username'),
+                ],
+                'termsOfServiceAgreed' => true,
+            ],
             true
         );
 
+        $url = $response->getHeaderLine('Location');
+        if ($url === '') {
+            throw new GenericYaacException('No account URL received from ' . $this->getUrl(self::DIRECTORY_NEW_ACCOUNT));
+        }
+
+        return $this->accountFromResponse($response, $url);
+    }
+
+    /**
+     * Returns the account URL, registering the account on first use
+     *
+     * @throws FilesystemException
+     * @throws GenericYaacException
+     * @throws AcmeException
+     * @throws ClientExceptionInterface
+     * @throws OpensslKeyParsingException
+     * @throws OpensslSignatureGenerationException
+     */
+    protected function getAccountUrl(): string
+    {
+        $this->account ??= $this->registerAccount();
+
+        return $this->account->getAccountURL();
+    }
+
+    private function accountFromResponse(ResponseInterface $response, string $url): Account
+    {
         $data = json_decode((string)$response->getBody(), true);
-        $accountURL = $response->getHeaderLine('Location');
 
         // Use the current date and time if 'createdAt' is not set
         $createdAt = $data['createdAt'] ?? (new DateTime())->format(DateTimeInterface::ATOM);
         $date = (new DateTime())->setTimestamp(strtotime($createdAt));
 
-        return new Account($date, ($data['status'] == 'valid'), $accountURL);
+        return new Account($date, ($data['status'] ?? null) === 'valid', $url);
     }
 
     /**
@@ -788,70 +844,26 @@ class Client
     }
 
     /**
-     * Initialize the client
-     * @throws AcmeException
-     * @throws ClientExceptionInterface
-     * @throws FilesystemException
-     * @throws GenericYaacException
-     * @throws OpensslKeyParsingException
-     * @throws OpensslSignatureGenerationException
-     */
-    protected function init(): void
-    {
-        //Load the directories from the LE api
-        $response = $this->sendAcmeRequest($this->getRequestFactory()->createRequest('GET', $this->getDirectoryUrl()));
-        $result = json_decode((string)$response->getBody(), true);
-        if (!is_array($result)) {
-            throw new GenericYaacException('Invalid ACME directory received from ' . $this->getDirectoryUrl());
-        }
-        $this->directories = $result;
-
-        //Prepare LE account
-        $this->loadKeys();
-        $this->tosAgree();
-        $this->account = $this->getAccount();
-    }
-
-    /**
-     * Make sure a private key is in place before calling this function, otherwise a new one will be generated and stored.
-     * @throws FilesystemException
-     */
-    protected function loadKeys(): void
-    {
-        //Make sure a private key is in place
-        if ($this->getFilesystem()->has($this->getPath('account.pem')) === false) {
-            $this->getFilesystem()->write(
-                $this->getPath('account.pem'),
-                Helper::getNewKey($this->getOption('key_length', 4096))
-            );
-        }
-        $privateKey = $this->getFilesystem()->read($this->getPath('account.pem'));
-        $privateKey = openssl_pkey_get_private($privateKey);
-        $this->privateKeyDetails = openssl_pkey_get_details($privateKey);
-    }
-
-    /**
-     * Agree to the terms of service
+     * Returns the ACME directory, fetching it on first use
      *
-     * @throws FilesystemException
      * @throws AcmeException
      * @throws ClientExceptionInterface
-     * @throws OpensslKeyParsingException
-     * @throws OpensslSignatureGenerationException
-     * @throws GenericYaacException
+     * @throws GenericYaacException when the directory is no JSON object
      */
-    protected function tosAgree(): void
+    protected function getDirectory(): array
     {
-        $this->signedRequest(
-            $this->getUrl(self::DIRECTORY_NEW_ACCOUNT),
-            [
-                'contact' => [
-                    'mailto:' . $this->getOption('username'),
-                ],
-                'termsOfServiceAgreed' => true,
-            ],
-            true
-        );
+        if ($this->directories === null) {
+            $response = $this->sendAcmeRequest(
+                $this->getRequestFactory()->createRequest('GET', $this->getDirectoryUrl())
+            );
+            $directory = json_decode((string)$response->getBody(), true);
+            if (!is_array($directory)) {
+                throw new GenericYaacException('Invalid ACME directory received from ' . $this->getDirectoryUrl());
+            }
+            $this->directories = $directory;
+        }
+
+        return $this->directories;
     }
 
     /**
@@ -1056,31 +1068,37 @@ class Client
      *
      * @return string
      * @throws GenericYaacException when the directory does not list a URL for the entry
+     * @throws AcmeException
+     * @throws ClientExceptionInterface
      */
     public function getUrl(string $directory): string
     {
-        if (is_string($this->directories[$directory] ?? null)) {
-            return $this->directories[$directory];
+        $directories = $this->getDirectory();
+        if (is_string($directories[$directory] ?? null)) {
+            return $directories[$directory];
         }
 
         throw new GenericYaacException('Invalid directory: ' . $directory . ' not listed');
     }
 
     /**
-     * Get the account key
+     * Get the account key, generating and storing a new one on first use if there is none yet
      *
      * @throws FilesystemException|OpensslKeyParsingException
      */
     protected function getAccountKey(): OpenSSLAsymmetricKey
     {
-        if (empty($this->accountKey)) {
-            $this->accountKey = openssl_pkey_get_private(
-                $this->getFilesystem()->read($this->getPath('account.pem'))
-            );
-        }
+        if (!isset($this->accountKey)) {
+            $path = $this->getPath('account.pem');
+            if (!$this->getFilesystem()->has($path)) {
+                $this->getFilesystem()->write($path, Helper::getNewKey($this->getOption('key_length', 4096)));
+            }
 
-        if ($this->accountKey === false) {
-            throw new OpensslKeyParsingException('Invalid account key');
+            $key = openssl_pkey_get_private($this->getFilesystem()->read($path));
+            if ($key === false) {
+                throw new OpensslKeyParsingException('Invalid account key at ' . $path);
+            }
+            $this->accountKey = $key;
         }
 
         return $this->accountKey;
@@ -1162,7 +1180,7 @@ class Client
     {
         return [
             "alg" => "RS256",
-            "kid" => $this->account->getAccountURL(),
+            "kid" => $this->getAccountUrl(),
             "nonce" => $this->getNonce(),
             "url" => $url
         ];

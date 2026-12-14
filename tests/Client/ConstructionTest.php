@@ -4,6 +4,7 @@ namespace binsky\yaac\Tests\Client;
 
 use binsky\yaac\Client;
 use binsky\yaac\Exceptions\GenericYaacException;
+use binsky\yaac\Exceptions\OpensslKeyParsingException;
 use binsky\yaac\Tests\Support\ClientTestCase;
 use binsky\yaac\Tests\Support\FakeAcmeServer;
 use binsky\yaac\Tests\Support\Fixtures;
@@ -14,7 +15,8 @@ use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * Client construction: configuration validation, ACME directory selection, account key handling and registration
+ * Client construction: configuration validation, and on first use the ACME directory selection, account key handling
+ * and registration
  */
 final class ConstructionTest extends ClientTestCase
 {
@@ -80,12 +82,54 @@ final class ConstructionTest extends ClientTestCase
         ], $cases);
     }
 
+    public function testConstructorNeitherSendsRequestsNorTouchesTheFilesystem(): void
+    {
+        $this->filesystem->delete(self::ACCOUNT_KEY_PATH);
+
+        $this->createClient();
+
+        self::assertSame([], $this->acme->requests);
+        self::assertFalse($this->filesystem->has(self::ACCOUNT_KEY_PATH), 'The account key is only generated on first use');
+    }
+
+    public function testRegistersTheAccountOnFirstUse(): void
+    {
+        $client = $this->createClient();
+
+        $client->createOrder(['example.org']);
+
+        self::assertSame(
+            [
+                'GET ' . FakeAcmeServer::DIRECTORY_URL,
+                'HEAD ' . FakeAcmeServer::NEW_NONCE_URL,
+                'POST ' . FakeAcmeServer::NEW_ACCOUNT_URL,
+                'POST ' . FakeAcmeServer::NEW_ORDER_URL,
+            ],
+            array_map(static fn($request) => $request->getMethod() . ' ' . $request->getUri(), $this->acme->requests)
+        );
+    }
+
+    public function testFetchesTheDirectoryAndRegistersTheAccountOnlyOnce(): void
+    {
+        $client = $this->createClient();
+
+        $client->createOrder(['example.org']);
+        $client->createOrder(['example.net']);
+
+        self::assertCount(1, array_filter(
+            $this->acme->requests,
+            static fn($request) => (string)$request->getUri() === FakeAcmeServer::DIRECTORY_URL
+        ));
+        self::assertCount(1, $this->acme->signedRequestsTo(FakeAcmeServer::NEW_ACCOUNT_URL));
+    }
+
     #[DataProvider('directoryProvider')]
     public function testSelectsAcmeDirectory(array $config, string $expectedDirectory): void
     {
         $this->acme->directoryUrl = $expectedDirectory;
+        $client = new TestClient($config + ['username' => self::USERNAME, 'fs' => $this->filesystem], $this->acme, $this->web);
 
-        new TestClient($config + ['username' => self::USERNAME, 'fs' => $this->filesystem], $this->acme, $this->web);
+        $client->getAccount();
 
         self::assertSame($expectedDirectory, (string)$this->acme->requests[0]->getUri());
         self::assertSame('GET', $this->acme->requests[0]->getMethod());
@@ -103,25 +147,21 @@ final class ConstructionTest extends ClientTestCase
 
     public function testRegistersAccountAndAgreesToTermsOfService(): void
     {
-        $this->createClient();
+        $this->createClient()->getAccount();
 
+        // one request creates the account (or returns the existing one), agreeing to the ToS
         $requests = $this->acme->signedRequestsTo(FakeAcmeServer::NEW_ACCOUNT_URL);
-        self::assertCount(2, $requests);
-
-        // 1. create the account (or return the existing one), agreeing to the ToS
-        self::assertSame(['mailto:' . self::USERNAME], $requests[0]['payload']['contact']);
-        self::assertTrue($requests[0]['payload']['termsOfServiceAgreed']);
-        // 2. look the account up
-        self::assertSame(['onlyReturnExisting' => true], $requests[1]['payload']);
-
-        foreach ($requests as $request) {
-            self::assertArrayHasKey('jwk', $request['protected'], 'newAccount requests must be signed with the jwk');
-            self::assertSame(
-                Fixtures::thumbprintOfKey(Fixtures::rsaKey('account')),
-                Jwk::thumbprint($request['protected']['jwk']),
-                'The stored account key must be used'
-            );
-        }
+        self::assertCount(1, $requests);
+        self::assertSame(
+            ['contact' => ['mailto:' . self::USERNAME], 'termsOfServiceAgreed' => true],
+            $requests[0]['payload']
+        );
+        self::assertArrayHasKey('jwk', $requests[0]['protected'], 'newAccount requests must be signed with the jwk');
+        self::assertSame(
+            Fixtures::thumbprintOfKey(Fixtures::rsaKey('account')),
+            Jwk::thumbprint($requests[0]['protected']['jwk']),
+            'The stored account key must be used'
+        );
 
         $accounts = $this->acme->accounts();
         self::assertCount(1, $accounts);
@@ -138,11 +178,38 @@ final class ConstructionTest extends ClientTestCase
         self::assertSame(Fixtures::rsaKey('account'), $this->filesystem->read(self::ACCOUNT_KEY_PATH));
     }
 
+    public function testGetAccountFetchesTheCurrentAccountDataOnFurtherCalls(): void
+    {
+        $client = $this->createClient();
+        $first = $client->getAccount();
+
+        $second = $client->getAccount();
+
+        self::assertSame($first->getAccountURL(), $second->getAccountURL());
+        self::assertTrue($second->isValid());
+        self::assertCount(1, $this->acme->signedRequestsTo(FakeAcmeServer::NEW_ACCOUNT_URL));
+        $fetches = $this->acme->signedRequestsTo($first->getAccountURL());
+        self::assertCount(1, $fetches);
+        self::assertNull($fetches[0]['payload'], 'Accounts must be fetched with POST-as-GET');
+        self::assertSame($first->getAccountURL(), $fetches[0]['protected']['kid']);
+    }
+
+    public function testRejectsAnInvalidAccountKey(): void
+    {
+        $this->filesystem->write(self::ACCOUNT_KEY_PATH, 'garbage');
+        $client = $this->createClient();
+
+        $this->expectException(OpensslKeyParsingException::class);
+        $this->expectExceptionMessage('Invalid account key at ' . self::ACCOUNT_KEY_PATH);
+
+        @$client->getAccount();
+    }
+
     public function testGeneratesAndStoresAccountKeyWhenMissing(): void
     {
         $this->filesystem->delete(self::ACCOUNT_KEY_PATH);
 
-        $this->createClient(['key_length' => 3072]);
+        $this->createClient(['key_length' => 3072])->getAccount();
 
         $key = openssl_pkey_get_private($this->filesystem->read(self::ACCOUNT_KEY_PATH));
         self::assertNotFalse($key);
@@ -164,7 +231,7 @@ final class ConstructionTest extends ClientTestCase
     #[DataProvider('accountKeyPathProvider')]
     public function testStoresAccountKeyPerUser(array $config, string $expectedPath): void
     {
-        $this->createClient($config);
+        $this->createClient($config)->getAccount();
 
         self::assertTrue($this->filesystem->has($expectedPath), "Expected account key at $expectedPath");
     }

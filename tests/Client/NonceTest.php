@@ -23,8 +23,8 @@ final class NonceTest extends ClientTestCase
         $client->getCertificate($this->createReadyOrder($client));
 
         self::assertSame(1, $this->newNonceRequests(), 'Only the first signed request needs a nonce from newNonce');
-        // newAccount (twice), newOrder, finalize and the certificate download
-        self::assertGreaterThanOrEqual(5, count($this->acme->signedRequests));
+        // newAccount, newOrder, finalize and the certificate download
+        self::assertCount(4, $this->acme->signedRequests);
     }
 
     public function testRequestsANewNonceWhenTheResponseContainsNone(): void
@@ -40,6 +40,7 @@ final class NonceTest extends ClientTestCase
     {
         $this->acme->rejectedIdentifiers = ['forbidden.example'];
         $client = $this->createClient();
+        $client->getAccount();
         $newNonceRequests = $this->newNonceRequests();
 
         try {
@@ -59,13 +60,14 @@ final class NonceTest extends ClientTestCase
         $this->expectException(GenericYaacException::class);
         $this->expectExceptionMessage('No Replay-Nonce received from ' . FakeAcmeServer::NEW_NONCE_URL);
 
-        $this->createClient();
+        $this->createClient()->getAccount();
     }
 
     public function testRetriesRequestsRejectedWithBadNonce(): void
     {
         $http = new RecordingHttpClient($this->acme);
         $client = $this->createClient(['http_client' => $http]);
+        $client->getAccount();
         $newNonceRequests = $this->newNonceRequests();
         $this->acme->rejectNonces = Client::BAD_NONCE_RETRIES;
 
@@ -90,13 +92,14 @@ final class NonceTest extends ClientTestCase
         $client = $this->createClient();
 
         self::assertTrue($client->getAccount()->isValid());
-        // tosAgree: 2x rejected + 1x accepted, getAccount() in the constructor and above
-        self::assertSame(5, $this->requestsTo(FakeAcmeServer::NEW_ACCOUNT_URL));
+        // 2x rejected + 1x accepted
+        self::assertSame(3, $this->requestsTo(FakeAcmeServer::NEW_ACCOUNT_URL));
     }
 
     public function testGivesUpAfterTooManyBadNonceErrors(): void
     {
         $client = $this->createClient();
+        $client->getAccount();
         $this->acme->rejectNonces = Client::BAD_NONCE_RETRIES + 1;
 
         try {

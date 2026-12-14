@@ -206,6 +206,12 @@ final class FakeAcmeServer implements ClientInterface
         if ($url === self::NEW_ORDER_URL) {
             return $this->newOrder($account, $payload);
         }
+        if (isset($this->accounts[$url])) {
+            Assert::assertNull($payload, 'Accounts must be fetched with POST-as-GET');
+            Assert::assertSame($url, $account['url'], 'Account belongs to another key');
+
+            return $this->acmeJson(200, $this->accountResource($this->accounts[$url]));
+        }
         if (isset($this->orders[$url])) {
             return $this->getOrder($url, $account, $payload);
         }

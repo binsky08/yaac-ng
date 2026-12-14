@@ -53,6 +53,12 @@ Typical usage of the `Client` stays the same, but check the following breaking c
   name `AcmeException` and `ClientExceptionInterface` instead of `GuzzleException`.
 - **An invalid ACME directory throws `GenericYaacException`** (`Invalid ACME directory received from ...`) instead of
   Guzzle's `InvalidArgumentException` from `Utils::jsonDecode()`.
+- **The constructor no longer sends requests.** v2 fetched the ACME directory, generated the account key if needed
+  and registered the account (with two `newAccount` requests) in the constructor. Now this happens on first use, with
+  one `newAccount` request, so connection, ACME and key errors are thrown by the first method that needs them instead
+  of by `new Client()`, which only throws a `LogicException` for an invalid configuration. Call `getAccount()` right
+  after creating the client to keep failing early. `getAccount()` now fetches the account data with a POST-as-GET
+  request to the account URL instead of a `newAccount` request with `onlyReturnExisting`.
 - **Subclasses of `Client`:** the protected methods `getHttpClient()`, `getSelfTestClient()` and
   `getSelfTestDNSClient()` now return `Psr\Http\Client\ClientInterface` instead of `GuzzleHttp\Client`, and the
   `$httpClient` property is typed accordingly. The ACME client has no `base_uri` anymore, all requests use absolute
@@ -60,7 +66,10 @@ Typical usage of the `Client` stays the same, but check the following breaking c
   `self_test_http_client`, `request_factory` and `stream_factory` options. `getUrl()` is public now, so a subclass
   that overrides it must declare it `public` as well. Signed requests are sent through the new `signedRequest()`,
   which signs the payload itself, so `orderFromRequest()` now expects the unsigned payload (`null` for POST-as-GET)
-  instead of the result of `signPayloadKid()`.
+  instead of the result of `signPayloadKid()`. The protected methods `init()`, `loadKeys()` and `tosAgree()` and the
+  unused `$privateKeyDetails` property were removed: the directory is loaded by `getDirectory()`, the account key by
+  `getAccountKey()` and the account is registered by `registerAccount()`, each on first use. `$account` and
+  `$directories` are `null` until then.
 - **The HTTP self-test is stricter:** the challenge file must be served with status `200`, and up to 10 redirects
   are followed by the library itself (previously Guzzle's default of 5).
 - **`source_ip` now takes effect.** v2 passed it as Guzzle 3 `curl.options`, which Guzzle 6 and newer silently
@@ -120,7 +129,15 @@ $client = new Client([
 ]);
 ```
 
-While you instantiate the client, when needed a new Let’s Encrypt account is created and then agrees to the TOS.
+Creating the client sends no request and does not access the filesystem. On first use, e.g. when creating an order,
+the client fetches the ACME directory, loads the account key (a new one is generated and stored if there is none) and
+creates the Let’s Encrypt account, agreeing to the terms of service, or looks up the existing one. To do this right
+away, e.g. to detect connection or account problems early, call `getAccount()`:
+
+```php
+$account = $client->getAccount();
+$account->getAccountURL();
+```
 
 
 ### Use your own HTTP client

@@ -34,8 +34,8 @@ final class HttpClientTest extends ClientTestCase
         $client = $this->createClient();
         $client->createOrder(['example.org']);
 
-        // directory, newNonce, newAccount (twice), newNonce + newOrder
-        self::assertGreaterThanOrEqual(5, count($this->acme->requests));
+        // directory, newNonce, newAccount, newOrder
+        self::assertCount(4, $this->acme->requests);
         self::assertSame(FakeAcmeServer::DIRECTORY_URL, (string)$this->acme->requests[0]->getUri());
     }
 
@@ -61,7 +61,7 @@ final class HttpClientTest extends ClientTestCase
 
     public function testUserAgentOptionIsSentInFrontOfTheUserAgentOfTheLibrary(): void
     {
-        $this->createClient(['user_agent' => 'my-app/1.2 (+https://example.org)']);
+        $this->createClient(['user_agent' => 'my-app/1.2 (+https://example.org)'])->getAccount();
 
         self::assertNotEmpty($this->acme->requests);
         foreach ($this->acme->requests as $request) {
@@ -79,7 +79,7 @@ final class HttpClientTest extends ClientTestCase
             fn(RequestInterface $request) => Create::promiseFor($this->acme->sendRequest($request))
         )]);
 
-        $this->createClient(['http_client' => $guzzle]);
+        $this->createClient(['http_client' => $guzzle])->getAccount();
 
         self::assertNotEmpty($this->acme->requests);
         foreach ($this->acme->requests as $request) {
@@ -124,7 +124,7 @@ final class HttpClientTest extends ClientTestCase
             }
         };
 
-        $this->createClient(['request_factory' => $requestFactory, 'stream_factory' => $streamFactory]);
+        $this->createClient(['request_factory' => $requestFactory, 'stream_factory' => $streamFactory])->getAccount();
 
         self::assertSame('GET ' . FakeAcmeServer::DIRECTORY_URL, $requestFactory->created[0]);
         self::assertCount(count($this->acme->requests), $requestFactory->created);
@@ -228,7 +228,7 @@ final class HttpClientTest extends ClientTestCase
         $server = $this->staticServer(new Response(503, ['Content-Type' => 'text/html'], '<h1>Maintenance</h1>'));
 
         try {
-            $this->createClient(['http_client' => $server]);
+            $this->createClient(['http_client' => $server])->getAccount();
             self::fail('Expected an AcmeException');
         } catch (AcmeException $exception) {
             self::assertSame(503, $exception->getStatusCode());
@@ -246,7 +246,7 @@ final class HttpClientTest extends ClientTestCase
         $this->expectException(GenericYaacException::class);
         $this->expectExceptionMessage('Invalid ACME directory received from ' . FakeAcmeServer::DIRECTORY_URL);
 
-        $this->createClient(['http_client' => $this->staticServer(new Response(200, [], 'not json'))]);
+        $this->createClient(['http_client' => $this->staticServer(new Response(200, [], 'not json'))])->getAccount();
     }
 
     public function testTransportErrorsOfTheAcmeClientArePropagated(): void
@@ -254,7 +254,7 @@ final class HttpClientTest extends ClientTestCase
         $this->expectException(ClientExceptionInterface::class);
         $this->expectExceptionMessage('Connection refused');
 
-        $this->createClient(['http_client' => $this->failingClient()]);
+        $this->createClient(['http_client' => $this->failingClient()])->getAccount();
     }
 
     public function testHttpSelfTestTreatsTransportErrorsAsFailedAttempts(): void
