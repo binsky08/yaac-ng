@@ -17,6 +17,7 @@ use binsky\yaac\Exceptions\GenericYaacException;
 use binsky\yaac\Exceptions\OpensslKeyParsingException;
 use binsky\yaac\Exceptions\OrderFailedException;
 use binsky\yaac\Exceptions\OpensslSignatureGenerationException;
+use binsky\yaac\SelfTest\SelfTester;
 use Closure;
 use DateTime;
 use DateTimeInterface;
@@ -25,8 +26,6 @@ use Composer\InstalledVersions;
 use GuzzleHttp\Client as GuzzleClient;
 use GuzzleHttp\ClientInterface as GuzzleClientInterface;
 use GuzzleHttp\Psr7\HttpFactory;
-use GuzzleHttp\Psr7\Uri;
-use GuzzleHttp\Psr7\UriResolver;
 use InvalidArgumentException;
 use League\Flysystem\Filesystem;
 use League\Flysystem\FilesystemException;
@@ -120,11 +119,6 @@ class Client
     const VALIDATION_DNS = 'dns-01';
 
     /**
-     * Maximum number of redirects the HTTP self-test follows, like Let's Encrypt does
-     */
-    const SELF_TEST_MAX_REDIRECTS = 10;
-
-    /**
      * Options that take a PSR-18 client or PSR-17 factory, mapped to the interface they must implement
      */
     private const HTTP_OPTIONS = [
@@ -157,8 +151,7 @@ class Client
     protected ?array $directories = null;
     protected array $header = [];
     protected ClientInterface $httpClient;
-    protected ClientInterface $selfTestClient;
-    protected ClientInterface $selfTestDNSClient;
+    private ?SelfTester $selfTester = null;
     protected RequestFactoryInterface $requestFactory;
     protected StreamFactoryInterface $streamFactory;
 
@@ -366,9 +359,9 @@ class Client
     public function selfTest(Authorization $authorization, string $type = self::VALIDATION_HTTP, int $maxAttempts = 15): bool
     {
         if ($type == self::VALIDATION_HTTP) {
-            return $this->selfHttpTest($authorization, $maxAttempts);
+            return $this->getSelfTester()->testHttp($authorization, $maxAttempts);
         } elseif ($type == self::VALIDATION_DNS) {
-            return $this->selfDNSTest($authorization, $maxAttempts);
+            return $this->getSelfTester()->testDns($authorization, $maxAttempts);
         }
         return false;
     }
@@ -674,6 +667,17 @@ class Client
     }
 
     /**
+     * Returns the self-tester, created from the self_test_http_client and request_factory options on first use
+     */
+    private function getSelfTester(): SelfTester
+    {
+        return $this->selfTester ??= new SelfTester(
+            $this->getOption('self_test_http_client'),
+            $this->getRequestFactory()
+        );
+    }
+
+    /**
      * Resolves a replaceable component from its option
      *
      * The option holds either an instance of the component, or a Closure receiving the default instance and returning
@@ -779,36 +783,6 @@ class Client
         return new GuzzleClient($config);
     }
 
-    /**
-     * Returns the PSR-18 client for the HTTP self-test: the self_test_http_client option or a default Guzzle client
-     */
-    protected function getSelfTestClient(): ClientInterface
-    {
-        if (empty($this->selfTestClient)) {
-            $this->selfTestClient = $this->getOption('self_test_http_client') ?? new GuzzleClient([
-                // like Let's Encrypt, accept any certificate when the challenge URL redirects to HTTPS
-                'verify' => false,
-                'timeout' => 10,
-                'connect_timeout' => 3,
-            ]);
-        }
-        return $this->selfTestClient;
-    }
-
-    /**
-     * Returns the PSR-18 client for Cloudflare's DNS API: the self_test_http_client option or a default Guzzle client
-     */
-    protected function getSelfTestDNSClient(): ClientInterface
-    {
-        if (empty($this->selfTestDNSClient)) {
-            $this->selfTestDNSClient = $this->getOption('self_test_http_client') ?? new GuzzleClient([
-                'timeout' => 10,
-                'connect_timeout' => 10,
-            ]);
-        }
-        return $this->selfTestDNSClient;
-    }
-
     protected function getRequestFactory(): RequestFactoryInterface
     {
         if (empty($this->requestFactory)) {
@@ -823,103 +797,6 @@ class Client
             $this->streamFactory = $this->getOption('stream_factory') ?? new HttpFactory();
         }
         return $this->streamFactory;
-    }
-
-    /**
-     * Self HTTP test
-     * @param Authorization $authorization
-     * @param $maxAttempts
-     * @return bool
-     */
-    protected function selfHttpTest(Authorization $authorization, $maxAttempts): bool
-    {
-        $url = 'http://' . $authorization->getDomain() . '/.well-known/acme-challenge/' .
-            $authorization->getFile()->getFilename();
-        do {
-            $maxAttempts--;
-            try {
-                $response = $this->sendSelfTestRequest($this->getRequestFactory()->createRequest('GET', $url));
-                $contents = (string)$response->getBody();
-                if ($response->getStatusCode() === 200 && $contents == $authorization->getFile()->getContents()) {
-                    return true;
-                }
-            } catch (ClientExceptionInterface $e) {
-                // ignore cause the reason could be a not yet fully set-up challenge webserver
-            }
-        } while ($maxAttempts > 0);
-
-        return false;
-    }
-
-    /**
-     * Send a self-test request, following redirects
-     *
-     * PSR-18 clients do not have to follow redirects (Guzzle does not), the challenge web server may redirect to HTTPS.
-     *
-     * @throws ClientExceptionInterface
-     */
-    protected function sendSelfTestRequest(RequestInterface $request): ResponseInterface
-    {
-        $redirects = 0;
-        while (true) {
-            $response = $this->getSelfTestClient()->sendRequest($request);
-            if (
-                !in_array($response->getStatusCode(), [301, 302, 303, 307, 308], true)
-                || $response->getHeaderLine('Location') === ''
-                || $redirects++ >= self::SELF_TEST_MAX_REDIRECTS
-            ) {
-                return $response;
-            }
-
-            try {
-                $location = UriResolver::resolve($request->getUri(), new Uri($response->getHeaderLine('Location')));
-            } catch (\InvalidArgumentException $e) {
-                // malformed Location header, Let's Encrypt would not follow it either
-                return $response;
-            }
-            $request = $this->getRequestFactory()->createRequest('GET', $location);
-        }
-    }
-
-    /**
-     * Self DNS test client that uses Cloudflare's DNS API
-     * @param Authorization $authorization
-     * @param $maxAttempts
-     * @return bool
-     * @throws ClientExceptionInterface
-     */
-    protected function selfDNSTest(Authorization $authorization, $maxAttempts): bool
-    {
-        $url = 'https://cloudflare-dns.com/dns-query?' . http_build_query(
-                [
-                    'name' => $authorization->getTxtRecord()->getName(),
-                    'type' => 'TXT',
-                ],
-                '',
-                '&',
-                PHP_QUERY_RFC3986
-            );
-        do {
-            $response = $this->getSelfTestDNSClient()->sendRequest(
-                $this->getRequestFactory()
-                    ->createRequest('GET', $url)
-                    ->withHeader('Accept', 'application/dns-json')
-            );
-            $data = json_decode((string)$response->getBody(), true);
-            if (isset($data['Answer'])) {
-                foreach ($data['Answer'] as $result) {
-                    if (trim($result['data'], "\"") == $authorization->getTxtRecord()->getValue()) {
-                        return true;
-                    }
-                }
-            }
-            if ($maxAttempts > 1) {
-                sleep(ceil(45 / $maxAttempts));
-            }
-            $maxAttempts--;
-        } while ($maxAttempts > 0);
-
-        return false;
     }
 
     /**

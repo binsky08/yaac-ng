@@ -4,6 +4,7 @@ namespace binsky\yaac\Tests\Client;
 
 use binsky\yaac\Client;
 use binsky\yaac\Data\Authorization;
+use binsky\yaac\SelfTest\SelfTester;
 use binsky\yaac\Tests\Support\ClientTestCase;
 
 /**
@@ -62,7 +63,7 @@ final class SelfTestTest extends ClientTestCase
         $this->web->redirects[$url] = $url;
 
         self::assertFalse($client->selfTest($authorization, Client::VALIDATION_HTTP, 1));
-        self::assertCount(Client::SELF_TEST_MAX_REDIRECTS + 1, $this->web->requests);
+        self::assertCount(SelfTester::MAX_REDIRECTS + 1, $this->web->requests);
     }
 
     public function testHttpSelfTestFailsOnMalformedRedirect(): void
