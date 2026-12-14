@@ -7,6 +7,7 @@ use binsky\yaac\Exceptions\CertificateSigningRequestException;
 use binsky\yaac\Exceptions\GenericYaacException;
 use binsky\yaac\Exceptions\OpensslKeyParsingException;
 use DateTime;
+use InvalidArgumentException;
 use JsonException;
 use OpenSSLAsymmetricKey;
 use OpenSSLCertificate;
@@ -91,6 +92,38 @@ class Helper
     }
 
     /**
+     * Validate domain names for an order or a CSR
+     *
+     * Accepts ASCII domain names (internationalized ones as A-labels, e.g. "xn--bcher-kva.example") with an optional
+     * "*." wildcard prefix: labels of letters, digits, "-" and "_", 1 to 63 characters, not starting or ending with "-",
+     * at most 253 characters in total. The ACME server may still reject a domain, e.g. one with "_" or without a
+     * public suffix; this check makes sure a domain cannot change the meaning of the requests or of the CSR.
+     *
+     * @param array<mixed> $domains
+     * @throws InvalidArgumentException for an empty list or an invalid domain
+     */
+    public static function validateDomains(array $domains): void
+    {
+        if ($domains === []) {
+            throw new InvalidArgumentException('At least one domain is required');
+        }
+
+        $label = '[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?';
+        foreach ($domains as $domain) {
+            if (!is_string($domain)) {
+                throw new InvalidArgumentException(sprintf('Domains must be strings, got %s', get_debug_type($domain)));
+            }
+            if (strlen($domain) > 253 || !preg_match("/^(?:\\*\\.)?$label(?:\\.$label)*$/i", $domain)) {
+                throw new InvalidArgumentException(sprintf(
+                    'Invalid domain "%s", expected an ASCII domain name like "www.example.org" or "*.example.org"'
+                    . ' (internationalized domains as "xn--" A-labels)',
+                    addcslashes($domain, "\0..\37\177..\377\\")
+                ));
+            }
+        }
+    }
+
+    /**
      * Get a new CSR
      *
      * All domains are added as subjectAltName. The first domain that fits into the common name (up to 64 characters)
@@ -101,9 +134,13 @@ class Helper
      *
      * @return string
      * @throws CertificateSigningRequestException
+     * @throws InvalidArgumentException for an invalid domain, see validateDomains()
      */
     public static function getCsr(array $domains, OpenSSLAsymmetricKey|string $key): string
     {
+        // the domains are written into an OpenSSL configuration, which must not be injectable
+        self::validateDomains($domains);
+
         // ACME CAs only take the identifiers from the CSR, other subject attributes are ignored (RFC 8555, section 7.4)
         $subject = [];
         foreach ($domains as $domain) {

@@ -44,19 +44,61 @@ final class OrderTest extends ClientTestCase
         self::assertSame('', $order->getCertificate());
     }
 
-    public function testCreateOrderRejectsDomainsThatCannotBeEncoded(): void
+    #[DataProvider('invalidDomainsProvider')]
+    public function testCreateOrderRejectsInvalidDomainsBeforeSendingAnything(array $domains, string $message): void
     {
         $client = $this->createClient();
-        $client->getAccount();
 
         try {
-            $client->createOrder(["\xff.example.org"]);
-            self::fail('Expected a GenericYaacException');
-        } catch (GenericYaacException $exception) {
-            self::assertStringStartsWith('Could not encode the data as JSON: Malformed UTF-8', $exception->getMessage());
+            $client->createOrder($domains);
+            self::fail('Expected an InvalidArgumentException');
+        } catch (InvalidArgumentException $exception) {
+            self::assertStringStartsWith($message, $exception->getMessage());
         }
 
-        self::assertSame([], $this->acme->signedRequestsTo(FakeAcmeServer::NEW_ORDER_URL), 'Nothing must be sent');
+        self::assertSame([], $this->acme->requests, 'Nothing must be sent, not even the account registration');
+    }
+
+    public static function invalidDomainsProvider(): array
+    {
+        $invalid = 'Invalid domain ';
+
+        return [
+            'no domain' => [[], 'At least one domain is required'],
+            'line break, injects into the OpenSSL configuration' => [["a.example.org\nb.example.org"], $invalid . '"a.example.org\nb.example.org"'],
+            'comma, adds a subjectAltName' => [['a.example.org,DNS:evil.example'], $invalid . '"a.example.org,DNS:evil.example"'],
+            'OpenSSL variable' => [['${ENV::HOME}.example.org'], $invalid],
+            'invalid UTF-8' => [["\xff.example.org"], $invalid . '"\377.example.org"'],
+            'not an A-label' => [['bücher.example'], $invalid],
+            'space' => [['www .example.org'], $invalid],
+            'empty' => [[''], $invalid],
+            'empty label' => [['www..example.org'], $invalid],
+            'trailing dot' => [['example.org.'], $invalid],
+            'leading hyphen' => [['-www.example.org'], $invalid],
+            'wildcard not first' => [['www.*.example.org'], $invalid],
+            'two wildcards' => [['*.*.example.org'], $invalid],
+            'label too long' => [[str_repeat('a', 64) . '.example.org'], $invalid],
+            'name too long' => [[str_repeat(str_repeat('a', 63) . '.', 4) . 'org'], $invalid],
+            'one invalid among valid ones' => [['example.org', 'www example.org'], $invalid . '"www example.org"'],
+            'no string' => [[42], 'Domains must be strings, got int'],
+        ];
+    }
+
+    public function testCreateOrderAcceptsValidDomains(): void
+    {
+        $domains = [
+            'example.org',
+            '*.example.org',
+            'xn--bcher-kva.example',
+            'WWW.Example.Org',
+            '_acme.example.org',
+            str_repeat('a', 63) . '.example.org',
+            'localhost',
+        ];
+
+        $order = $this->createClient()->createOrder($domains);
+
+        self::assertSame($domains, $order->getDomains());
     }
 
     public function testCreateOrderRejectsInvalidDatesOfTheAcmeServer(): void

@@ -90,6 +90,10 @@ Typical usage of the `Client` stays the same, but check the following breaking c
   `getFile()` and `getTxtRecord()` return `null` when the ACME server offers no such challenge (e.g. no HTTP-01
   challenge for wildcard domains). Replace checks like `=== false` with `=== null`; truthiness checks like
   `if ($authorization->getFile())` keep working.
+- **Domains are validated.** `createOrder()` and `Helper::getCsr()` throw an `InvalidArgumentException` for an
+  empty list and for anything but ASCII domain names (optionally with `*.` prefix), before a request is sent. v2 put
+  them unchecked into the requests and into the OpenSSL configuration of the CSR, where a domain with a line break
+  could change the configuration. Pass internationalized domains as A-labels (`idn_to_ascii()`).
 - **`Helper` methods have parameter types.** `toDer(string)`, `toSafeString(string)`,
   `getCertExpiryDate(OpenSSLCertificate|string)` and `getCsr(array, OpenSSLAsymmetricKey|string)` declare the types
   they always expected. `toDer()` now ignores the `-----BEGIN/END-----` lines wherever they are (v2 decoded the footer
@@ -288,6 +292,10 @@ $order = $client->createOrder(['example.org', 'www.example.org']);
 
 In the example above the primary domain is followed by a secondary domain(s). Make sure that for each domain you are 
 able to prove ownership. As a result the certificate will be valid for all provided domains.
+
+The domains must be ASCII domain names, optionally with a `*.` wildcard prefix; pass internationalized domains as
+A-labels, e.g. `xn--bcher-kva.example` for `bücher.example` (see `idn_to_ascii()`). Anything else, e.g. a domain
+with spaces, commas or line breaks, throws an `InvalidArgumentException` before a request is sent.
 
 To continue with an order later (e.g. in another process), store its URL and fetch it again:
 

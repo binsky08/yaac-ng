@@ -10,6 +10,7 @@ use binsky\yaac\Helper;
 use binsky\yaac\Tests\Support\Der;
 use binsky\yaac\Tests\Support\Fixtures;
 use binsky\yaac\Tests\Support\TestCa;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -128,6 +129,14 @@ final class HelperTest extends TestCase
         $this->expectExceptionMessage('Could not generate an RSA key of 128 bits');
 
         @Helper::getNewKey(128);
+    }
+
+    public function testGetCsrRejectsDomainsThatWouldInjectIntoTheOpensslConfiguration(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Invalid domain "example.org\nRANDFILE=/etc/passwd"');
+
+        Helper::getCsr(["example.org\nRANDFILE=/etc/passwd"], Fixtures::rsaKey());
     }
 
     public function testGetCsrRejectsAnInvalidKey(): void

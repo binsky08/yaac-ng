@@ -287,9 +287,13 @@ class Client
      * @throws OpensslKeyParsingException
      * @throws OpensslSignatureGenerationException
      * @throws GenericYaacException also when the order contains an invalid date
+     * @throws InvalidArgumentException for an empty list or an invalid domain, see Helper::validateDomains()
      */
     public function createOrder(array $domains): Order
     {
+        // before anything is sent, the domains end up in the requests and the CSR
+        Helper::validateDomains($domains);
+
         $identifiers = [];
         foreach ($domains as $domain) {
             $identifiers[] =
