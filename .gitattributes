@@ -5,3 +5,4 @@
 /.gitattributes    export-ignore
 /.gitignore        export-ignore
 /.git-blame-ignore-revs export-ignore
+/phpstan*.neon     export-ignore

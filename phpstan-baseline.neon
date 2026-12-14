@@ -1,0 +1,403 @@
+parameters:
+	ignoreErrors:
+		-
+			message: '#^Method binsky\\yaac\\AccountKey\\AccountKeyInterface\:\:getJwk\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/AccountKey/AccountKeyInterface.php
+
+		-
+			message: '#^Method binsky\\yaac\\AccountKey\\FilesystemAccountKey\:\:getJwk\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/AccountKey/FilesystemAccountKey.php
+
+		-
+			message: '#^Method binsky\\yaac\\Client\:\:__construct\(\) has parameter \$config with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Client.php
+
+		-
+			message: '#^Method binsky\\yaac\\Client\:\:createOrder\(\) has parameter \$domains with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Client.php
+
+		-
+			message: '#^Method binsky\\yaac\\Client\:\:doAsyncOrderFinalization\(\) has parameter \$data with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Client.php
+
+		-
+			message: '#^Method binsky\\yaac\\Client\:\:getCertificateChain\(\) should return string but returns string\|null\.$#'
+			identifier: return.type
+			count: 1
+			path: src/Client.php
+
+		-
+			message: '#^Method binsky\\yaac\\Client\:\:getNewAccountPayload\(\) has parameter \$accountJwk with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Client.php
+
+		-
+			message: '#^Method binsky\\yaac\\Client\:\:getNewAccountPayload\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Client.php
+
+		-
+			message: '#^Method binsky\\yaac\\Client\:\:getOption\(\) has parameter \$key with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: src/Client.php
+
+		-
+			message: '#^Method binsky\\yaac\\Client\:\:orderFromRequest\(\) has parameter \$domains with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Client.php
+
+		-
+			message: '#^Method binsky\\yaac\\Client\:\:orderFromRequest\(\) has parameter \$payload with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Client.php
+
+		-
+			message: '#^Parameter \#1 \$filesystem of class binsky\\yaac\\AccountKey\\FilesystemAccountKey constructor expects League\\Flysystem\\Filesystem, League\\Flysystem\\Filesystem\|null given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Client.php
+
+		-
+			message: '#^Parameter \#2 \$default of method binsky\\yaac\\Client\:\:getOption\(\) expects null, false given\.$#'
+			identifier: argument.type
+			count: 5
+			path: src/Client.php
+
+		-
+			message: '#^Parameter \#2 \$default of method binsky\\yaac\\Client\:\:getOption\(\) expects null, int given\.$#'
+			identifier: argument.type
+			count: 3
+			path: src/Client.php
+
+		-
+			message: '#^Parameter \#2 \$default of method binsky\\yaac\\Client\:\:getOption\(\) expects null, string given\.$#'
+			identifier: argument.type
+			count: 3
+			path: src/Client.php
+
+		-
+			message: '#^Cannot call method getToken\(\) on binsky\\yaac\\Data\\Challenge\|true\.$#'
+			identifier: method.nonObject
+			count: 3
+			path: src/Data/Authorization.php
+
+		-
+			message: '#^Parameter \#1 \$timestamp of method DateTime\:\:setTimestamp\(\) expects int, int\|false given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Data/Authorization.php
+
+		-
+			message: '#^Property binsky\\yaac\\Data\\Certificate\:\:\$certificate \(string\) does not accept string\|null\.$#'
+			identifier: assign.propertyType
+			count: 1
+			path: src/Data/Certificate.php
+
+		-
+			message: '#^Method binsky\\yaac\\Data\\Order\:\:__construct\(\) has parameter \$authorizations with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Data/Order.php
+
+		-
+			message: '#^Method binsky\\yaac\\Data\\Order\:\:__construct\(\) has parameter \$domains with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Data/Order.php
+
+		-
+			message: '#^Method binsky\\yaac\\Data\\Order\:\:__construct\(\) has parameter \$identifiers with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Data/Order.php
+
+		-
+			message: '#^Method binsky\\yaac\\Data\\Order\:\:getDomains\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Data/Order.php
+
+		-
+			message: '#^Method binsky\\yaac\\Data\\Order\:\:getIdentifiers\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Data/Order.php
+
+		-
+			message: '#^Parameter \#1 \$timestamp of method DateTime\:\:setTimestamp\(\) expects int, int\|false given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Data/Order.php
+
+		-
+			message: '#^Parameter \#3 \$length of function substr expects int\|null, int\<0, max\>\|false given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Data/Order.php
+
+		-
+			message: '#^Method binsky\\yaac\\Exceptions\\ChallengeFailedException\:\:__construct\(\) has parameter \$authorization with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Exceptions/ChallengeFailedException.php
+
+		-
+			message: '#^Method binsky\\yaac\\Exceptions\\ChallengeFailedException\:\:findProblem\(\) has parameter \$authorization with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Exceptions/ChallengeFailedException.php
+
+		-
+			message: '#^Method binsky\\yaac\\Exceptions\\ChallengeFailedException\:\:findProblem\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Exceptions/ChallengeFailedException.php
+
+		-
+			message: '#^Method binsky\\yaac\\Exceptions\\ChallengeFailedException\:\:getAuthorizationData\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Exceptions/ChallengeFailedException.php
+
+		-
+			message: '#^Method binsky\\yaac\\Exceptions\\OrderFailedException\:\:__construct\(\) has parameter \$order with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Exceptions/OrderFailedException.php
+
+		-
+			message: '#^Method binsky\\yaac\\Exceptions\\OrderFailedException\:\:getOrderData\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Exceptions/OrderFailedException.php
+
+		-
+			message: '#^Method binsky\\yaac\\Exceptions\\ProblemException\:\:__construct\(\) has parameter \$problem with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Exceptions/ProblemException.php
+
+		-
+			message: '#^Method binsky\\yaac\\Exceptions\\ProblemException\:\:getProblem\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Exceptions/ProblemException.php
+
+		-
+			message: '#^Method binsky\\yaac\\Helper\:\:getCertExpiryDate\(\) has parameter \$certificate with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: src/Helper.php
+
+		-
+			message: '#^Method binsky\\yaac\\Helper\:\:getCsr\(\) has parameter \$domains with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Helper.php
+
+		-
+			message: '#^Method binsky\\yaac\\Helper\:\:getCsr\(\) has parameter \$key with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: src/Helper.php
+
+		-
+			message: '#^Method binsky\\yaac\\Helper\:\:getJwkThumbprint\(\) has parameter \$jwk with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Helper.php
+
+		-
+			message: '#^Method binsky\\yaac\\Helper\:\:getKeyDetails\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Helper.php
+
+		-
+			message: '#^Method binsky\\yaac\\Helper\:\:splitCertificate\(\) should return array\<string\> but returns array\<int, string\|null\>\.$#'
+			identifier: return.type
+			count: 1
+			path: src/Helper.php
+
+		-
+			message: '#^Method binsky\\yaac\\Helper\:\:toDer\(\) has parameter \$pem with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: src/Helper.php
+
+		-
+			message: '#^Method binsky\\yaac\\Helper\:\:toSafeString\(\) has parameter \$data with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: src/Helper.php
+
+		-
+			message: '#^Parameter \#1 \$array of function array_slice expects array, list\<string\>\|false given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Helper.php
+
+		-
+			message: '#^Parameter \#1 \$csr of function openssl_csr_export expects OpenSSLCertificateSigningRequest\|string, OpenSSLCertificateSigningRequest\|true given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Helper.php
+
+		-
+			message: '#^Parameter \#1 \$key of function openssl_pkey_export expects array\|OpenSSLAsymmetricKey\|OpenSSLCertificate\|string, OpenSSLAsymmetricKey\|false given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Helper.php
+
+		-
+			message: '#^Parameter \#1 \$string of function md5 expects string, float given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Helper.php
+
+		-
+			message: '#^Parameter \#1 \$string of function trim expects string, string\|null given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Helper.php
+
+		-
+			message: '#^Parameter \#2 \$data of function hash expects string, string\|false given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Helper.php
+
+		-
+			message: '#^Method binsky\\yaac\\Internal\\AcmeTransport\:\:getDirectory\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Internal/AcmeTransport.php
+
+		-
+			message: '#^Method binsky\\yaac\\Internal\\AcmeTransport\:\:getJWK\(\) has parameter \$url with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: src/Internal/AcmeTransport.php
+
+		-
+			message: '#^Method binsky\\yaac\\Internal\\AcmeTransport\:\:getJWK\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Internal/AcmeTransport.php
+
+		-
+			message: '#^Method binsky\\yaac\\Internal\\AcmeTransport\:\:getKID\(\) has parameter \$url with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: src/Internal/AcmeTransport.php
+
+		-
+			message: '#^Method binsky\\yaac\\Internal\\AcmeTransport\:\:getKID\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Internal/AcmeTransport.php
+
+		-
+			message: '#^Method binsky\\yaac\\Internal\\AcmeTransport\:\:request\(\) has parameter \$payload with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Internal/AcmeTransport.php
+
+		-
+			message: '#^Method binsky\\yaac\\Internal\\AcmeTransport\:\:signPayloadJWK\(\) has parameter \$payload with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: src/Internal/AcmeTransport.php
+
+		-
+			message: '#^Method binsky\\yaac\\Internal\\AcmeTransport\:\:signPayloadJWK\(\) has parameter \$url with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: src/Internal/AcmeTransport.php
+
+		-
+			message: '#^Method binsky\\yaac\\Internal\\AcmeTransport\:\:signPayloadJWK\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Internal/AcmeTransport.php
+
+		-
+			message: '#^Method binsky\\yaac\\Internal\\AcmeTransport\:\:signPayloadKid\(\) has parameter \$payload with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: src/Internal/AcmeTransport.php
+
+		-
+			message: '#^Method binsky\\yaac\\Internal\\AcmeTransport\:\:signPayloadKid\(\) has parameter \$url with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: src/Internal/AcmeTransport.php
+
+		-
+			message: '#^Method binsky\\yaac\\Internal\\AcmeTransport\:\:signPayloadKid\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Internal/AcmeTransport.php
+
+		-
+			message: '#^Parameter \#1 \$content of method Psr\\Http\\Message\\StreamFactoryInterface\:\:createStream\(\) expects string, string\|false given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Internal/AcmeTransport.php
+
+		-
+			message: '#^Parameter \#3 \$subject of function str_replace expects array\<string\>\|string, string\|false given\.$#'
+			identifier: argument.type
+			count: 2
+			path: src/Internal/AcmeTransport.php
+
+		-
+			message: '#^Property binsky\\yaac\\Internal\\AcmeTransport\:\:\$directories type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Internal/AcmeTransport.php
+
+		-
+			message: '#^Cannot call method getContents\(\) on binsky\\yaac\\Data\\File\|bool\.$#'
+			identifier: method.nonObject
+			count: 1
+			path: src/SelfTest/SelfTester.php
+
+		-
+			message: '#^Cannot call method getFilename\(\) on binsky\\yaac\\Data\\File\|bool\.$#'
+			identifier: method.nonObject
+			count: 1
+			path: src/SelfTest/SelfTester.php
+
+		-
+			message: '#^Cannot call method getName\(\) on binsky\\yaac\\Data\\Record\|bool\.$#'
+			identifier: method.nonObject
+			count: 1
+			path: src/SelfTest/SelfTester.php
+
+		-
+			message: '#^Cannot call method getValue\(\) on binsky\\yaac\\Data\\Record\|bool\.$#'
+			identifier: method.nonObject
+			count: 1
+			path: src/SelfTest/SelfTester.php
+
+		-
+			message: '#^Parameter \#1 \$seconds of function sleep expects int, float given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/SelfTest/SelfTester.php

@@ -1,0 +1,11 @@
+# Static analysis of the tests, on a lower level than the library, run with: composer analyse
+includes:
+    - phpstan-tests-baseline.neon
+
+parameters:
+    level: 5
+    paths:
+        - tests
+    phpVersion:
+        min: 80200
+        max: 80699

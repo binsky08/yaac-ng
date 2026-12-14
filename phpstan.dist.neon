@@ -1,0 +1,12 @@
+# Static analysis of the library, run with: composer analyse
+includes:
+    - phpstan-baseline.neon
+
+parameters:
+    level: 8
+    paths:
+        - src
+    # the supported PHP versions, see composer.json
+    phpVersion:
+        min: 80200
+        max: 80699

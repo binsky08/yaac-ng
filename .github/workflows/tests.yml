@@ -59,6 +59,30 @@ jobs:
       - name: Run tests
         run: vendor/bin/phpunit
 
+  phpstan:
+    name: PHPStan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: openssl, json, curl
+          coverage: none
+          tools: composer:v2
+
+      - name: Install dependencies
+        uses: ramsey/composer-install@v4
+
+      # checks against all supported PHP versions, see phpVersion in phpstan.dist.neon
+      - name: Run PHPStan
+        run: composer analyse
+
   pebble:
     name: Pebble integration (PHP ${{ matrix.php }})
     runs-on: ubuntu-latest

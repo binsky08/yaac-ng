@@ -540,6 +540,13 @@ The tests come in two layers:
 Both layers run on GitHub Actions: the first for all supported PHP versions with the newest and the
 oldest allowed dependency versions, the integration tests for the oldest and newest PHP version.
 
+[PHPStan](https://phpstan.org/) checks the library on level 8 and the tests on level 5, against all supported PHP
+versions; GitHub Actions runs it as well:
+
+```bash
+composer analyse
+```
+
 ### Who is using it?
 
 Are you using this package? I would love to know.
