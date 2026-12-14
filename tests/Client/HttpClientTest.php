@@ -6,6 +6,7 @@ use binsky\yaac\Client;
 use binsky\yaac\Exceptions\AcmeException;
 use binsky\yaac\Exceptions\GenericYaacException;
 use binsky\yaac\Tests\Support\ClientTestCase;
+use binsky\yaac\Tests\Support\FailingHttpClient;
 use binsky\yaac\Tests\Support\FakeAcmeServer;
 use binsky\yaac\Tests\Support\TestClient;
 use Composer\InstalledVersions;
@@ -294,18 +295,8 @@ final class HttpClientTest extends ClientTestCase
         };
     }
 
-    private function failingClient(): ClientInterface
+    private function failingClient(): FailingHttpClient
     {
-        return new class implements ClientInterface {
-            public int $calls = 0;
-
-            public function sendRequest(RequestInterface $request): ResponseInterface
-            {
-                $this->calls++;
-
-                throw new class('Connection refused') extends \RuntimeException implements ClientExceptionInterface {
-                };
-            }
-        };
+        return new FailingHttpClient();
     }
 }

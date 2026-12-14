@@ -70,7 +70,7 @@ final class FakeAcmeServer implements ClientInterface
 
     /** @var RequestInterface[] */
     public array $requests = [];
-    /** @var array<int, array{url: string, protected: array, payload: ?array}> verified JWS requests */
+    /** @var array<int, array{url: string, protected: array, payload: ?array, rawPayload: string}> verified JWS requests */
     public array $signedRequests = [];
 
     // --- state ----------------------------------------------------------------------------------------------
@@ -133,7 +133,7 @@ final class FakeAcmeServer implements ClientInterface
     }
 
     /**
-     * @return array<int, array{url: string, protected: array, payload: ?array}>
+     * @return array<int, array{url: string, protected: array, payload: ?array, rawPayload: string}>
      */
     public function signedRequestsTo(string $urlPrefix): array
     {

@@ -211,7 +211,6 @@ final class OrderTest extends ClientTestCase
         $authorizations = $client->authorize($order);
 
         self::assertCount(2, $authorizations);
-        self::assertContainsOnlyInstancesOf(Authorization::class, $authorizations);
         self::assertSame(['www.example.org', 'example.org'], array_map(
             static fn(Authorization $authorization) => $authorization->getDomain(),
             $authorizations

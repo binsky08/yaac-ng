@@ -152,7 +152,7 @@ final class AcmeTransport
     /**
      * Creates the Guzzle client used for the ACME API when no http_client is supplied
      */
-    public function createDefaultHttpClient(): ClientInterface
+    public function createDefaultHttpClient(): GuzzleClient
     {
         // without timeouts, an unresponsive ACME server would block the calling process forever
         $config = [

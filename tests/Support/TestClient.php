@@ -5,7 +5,7 @@ namespace binsky\yaac\Tests\Support;
 use binsky\yaac\Client;
 use binsky\yaac\Internal\AcmeTransport;
 use Closure;
-use Psr\Http\Client\ClientInterface;
+use GuzzleHttp\Client as GuzzleClient;
 
 /**
  * The real Client, with all outgoing HTTP traffic routed to in-process fakes,
@@ -24,7 +24,7 @@ final class TestClient extends Client
     /**
      * The Guzzle client the library would use for the ACME API without the http_client option
      */
-    public function defaultHttpClient(): ClientInterface
+    public function defaultHttpClient(): GuzzleClient
     {
         // the transport is private to the Client, reach it in the scope of the Client to test the option mapping
         $transport = Closure::bind(fn(): AcmeTransport => $this->getTransport(), $this, Client::class)();

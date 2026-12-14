@@ -176,9 +176,6 @@ final class SelfTestTest extends ClientTestCase
         self::assertLessThan(1.0, microtime(true) - $start, 'No waiting between attempts');
     }
 
-    /**
-     * @return array{0: \binsky\yaac\Tests\Support\TestClient, 1: Authorization}
-     */
     public function testUsesAnOwnSelfTest(): void
     {
         $selfTest = new class implements SelfTestInterface {
@@ -252,6 +249,9 @@ final class SelfTestTest extends ClientTestCase
         $client->selfTest($authorization);
     }
 
+    /**
+     * @return array{0: \binsky\yaac\Tests\Support\TestClient, 1: Authorization}
+     */
     private function authorization(array $config = []): array
     {
         $client = $this->createClient($config);
